@@ -1,20 +1,20 @@
-/* servctl — system-installer aesthetic, BLUE palette.
-   Navy background, bright-blue frames, cyan-ish highlights. */
+/* servctl — system-installer aesthetic.
+   BLACK background, BLUE accents. Clean and simple. */
 
 Screen {
-    background: #0b1e33;      /* deep navy */
-    color: #e6f0fa;
+    background: #000000;      /* black */
+    color: #e6f0fa;           /* soft white text */
 }
 
 Header {
-    background: #123a5e;      /* mid blue bar */
-    color: #ffffff;
+    background: #000000;
+    color: #4aa3ff;           /* blue title */
     text-style: bold;
 }
 
 Footer {
-    background: #123a5e;
-    color: #cfe3f5;
+    background: #000000;
+    color: #4aa3ff;
 }
 
 /* ---- main menu ---- */
@@ -23,27 +23,27 @@ Footer {
     width: 66;
     height: auto;
     padding: 1 2;
-    background: #0f2c49;
-    border: round #4aa3ff;   /* bright blue frame */
+    background: #000000;
+    border: round #4aa3ff;    /* blue frame */
 }
 
 #brand {
     text-align: center;
     text-style: bold;
-    color: #7cc4ff;
+    color: #4aa3ff;           /* blue */
     width: 100%;
 }
 
 #subtitle {
     text-align: center;
-    color: #9fc4e6;
+    color: #6f8aa3;           /* muted blue-grey */
     width: 100%;
     margin-bottom: 1;
 }
 
 #menu {
     height: auto;
-    background: #0f2c49;
+    background: #000000;
     border: none;
 }
 
@@ -53,8 +53,8 @@ ListView > ListItem {
 }
 
 ListView > ListItem.-highlight {
-    background: #2f81f7;      /* selected row: bright blue */
-    color: #ffffff;
+    background: #2f81f7;       /* selected row: blue */
+    color: #000000;           /* black text on blue */
     text-style: bold;
 }
 
@@ -66,14 +66,14 @@ ListView > ListItem.-highlight {
 
 #detail-title {
     background: #2f81f7;
-    color: #ffffff;
+    color: #000000;
     text-style: bold;
     padding: 0 1;
     width: 100%;
 }
 
 #detail-note {
-    color: #7f9fb8;
+    color: #6f8aa3;
     margin-bottom: 1;
 }
 
