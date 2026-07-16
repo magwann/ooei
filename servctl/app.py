@@ -18,6 +18,9 @@ from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
 from servctl import data
 
+# The display name shown in the UI. Change this one line to rename the app.
+APP_NAME = "servctl"
+
 # Each entry: (title, one-line description, data function to call).
 MENU = [
     ("System Overview", "Hostname, OS, CPU, memory, uptime", data.get_system_overview),
@@ -59,16 +62,17 @@ class MainMenu(Screen):
         yield Header(show_clock=True)
         with Middle():
             with Center():
-                with Vertical(id="menu-box"):
-                    yield Static("s e r v c t l", id="brand")
-                    yield Static("Ubuntu Server Control", id="subtitle")
-                    yield ListView(
-                        *[
-                            ListItem(Label(f"{title}   —   {desc}"), id=f"item-{i}")
-                            for i, (title, desc, _fn) in enumerate(MENU)
-                        ],
-                        id="menu",
-                    )
+                with Vertical(id="menu-frame"):
+                    with Vertical(id="menu-box"):
+                        yield Static(APP_NAME, id="brand")
+                        yield Static("Ubuntu Server Control", id="subtitle")
+                        yield ListView(
+                            *[
+                                ListItem(Label(f"{title}   —   {desc}"), id=f"item-{i}")
+                                for i, (title, desc, _fn) in enumerate(MENU)
+                            ],
+                            id="menu",
+                        )
         yield Footer()
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -79,7 +83,7 @@ class MainMenu(Screen):
 
 class ServctlApp(App):
     CSS_PATH = "styles.tcss"
-    TITLE = "servctl"
+    TITLE = APP_NAME
     SUB_TITLE = "Ubuntu Server Control"
     BINDINGS = [Binding("q", "quit", "Quit")]
 

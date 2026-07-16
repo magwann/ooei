@@ -1,10 +1,9 @@
-/* servctl — clean installer aesthetic.
-   Primary: black (background).  Secondary: white (text, frames, selection).
-   Third: blue — used sparingly as a small accent only. */
+/* servctl — system-dialog aesthetic.
+   Desktop: black.  Windows: white with black text.  Highlight: blue. */
 
 Screen {
-    background: #000000;      /* black */
-    color: #ffffff;           /* white text */
+    background: #000000;      /* black desktop */
+    color: #ffffff;
 }
 
 Header {
@@ -18,66 +17,81 @@ Footer {
     color: #ffffff;
 }
 
-/* ---- main menu ---- */
+/* ---- main menu window ---- */
+
+#menu-frame {
+    width: auto;
+    height: auto;
+    padding: 1 2;             /* black gap between the outer border and the box */
+    background: #000000;
+    border: round #ffffff;    /* the separated white border */
+}
 
 #menu-box {
     width: 66;
     height: auto;
     padding: 1 2;
-    background: #000000;
-    border: round #ffffff;    /* white frame */
+    background: #ffffff;      /* white window */
+    color: #000000;           /* black text */
+    border: none;
 }
 
 #brand {
     text-align: center;
     text-style: bold;
-    color: #4aa3ff;           /* blue accent — just the app name */
+    color: #000000;
     width: 100%;
 }
 
 #subtitle {
     text-align: center;
-    color: #ffffff;
+    color: #333333;
     width: 100%;
     margin-bottom: 1;
 }
 
 #menu {
     height: auto;
-    background: #000000;
+    background: #ffffff;
+    color: #000000;
     border: none;
 }
 
 ListView > ListItem {
     padding: 0 1;
-    color: #ffffff;
+    background: #ffffff;
+    color: #000000;
 }
 
 ListView > ListItem.-highlight {
-    background: #ffffff;       /* selected row: inverted white bar */
-    color: #000000;
+    background: #2f81f7;      /* blue selection bar */
+    color: #ffffff;
     text-style: bold;
 }
 
-/* ---- category detail ---- */
+/* ---- category detail window ---- */
 
 #detail {
     padding: 1 2;
+    background: #ffffff;      /* white window */
+    color: #000000;
 }
 
 #detail-title {
-    background: #ffffff;       /* white bar, black text */
-    color: #000000;
+    background: #000000;
+    color: #ffffff;
     text-style: bold;
     padding: 0 1;
     width: 100%;
 }
 
 #detail-note {
-    color: #4aa3ff;           /* blue accent */
+    color: #555555;
     margin-bottom: 1;
 }
 
 .row {
     padding: 0 1;
+    background: #ffffff;
+    color: #000000;
 }
