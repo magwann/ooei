@@ -1,11 +1,11 @@
 """servctl — a menu-driven TUI for managing an Ubuntu server.
 
-Styled after a system installer (blue palette). The UI lives here; all the
-"read the real hardware" logic lives in data.py, so we can build the look on a
-Mac and run the real thing on the server.
+Styled after a system installer (black desktop, white windows, blue highlight).
+The UI lives here; all the "read the real hardware" logic lives in data.py, so
+we can build the look on a Mac and run the real thing on the server.
 
 Layout: a MainMenu screen lists the categories. Selecting one pushes a
-CategoryScreen that shows that category's rows. Esc / q goes back.
+CategoryScreen showing that category's rows. Esc / q goes back.
 """
 
 from __future__ import annotations
@@ -29,6 +29,46 @@ MENU = [
     ("USB & Peripherals", "Everything plugged in + PCI devices", data.get_usb),
 ]
 
+# Styles are inlined (not a separate .tcss file) so the whole app can be bundled
+# into a single file for deployment. Desktop black, windows white, highlight blue.
+STYLES = """
+Screen { background: #000000; color: #ffffff; }
+
+Header { background: #000000; color: #ffffff; text-style: bold; }
+Footer { background: #000000; color: #ffffff; }
+
+/* main menu: white window inside a separated white frame */
+#menu-frame {
+    width: auto; height: auto;
+    padding: 1 2;
+    background: #000000;
+    border: round #ffffff;
+}
+#menu-box {
+    width: 66; height: auto;
+    padding: 1 2;
+    background: #ffffff; color: #000000;
+    border: none;
+}
+#brand { text-align: center; text-style: bold; color: #000000; width: 100%; }
+#subtitle { text-align: center; color: #333333; width: 100%; margin-bottom: 1; }
+#menu { height: auto; background: #ffffff; color: #000000; border: none; }
+
+ListView > ListItem { padding: 0 1; background: #ffffff; color: #000000; }
+ListView > ListItem.-highlight {
+    background: #2f81f7; color: #ffffff; text-style: bold;
+}
+
+/* category detail: white window */
+#detail { padding: 1 2; background: #ffffff; color: #000000; }
+#detail-title {
+    background: #000000; color: #ffffff; text-style: bold;
+    padding: 0 1; width: 100%;
+}
+#detail-note { color: #555555; margin-bottom: 1; }
+.row { padding: 0 1; background: #ffffff; color: #000000; }
+"""
+
 
 class CategoryScreen(Screen):
     """Drill-down screen showing one category's rows."""
@@ -42,12 +82,14 @@ class CategoryScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
+        note = (
+            "live data from this machine"
+            if data.LIVE
+            else "sample data — real hardware shows when run on the server"
+        )
         with Vertical(id="detail"):
             yield Static(f" {self._title} ", id="detail-title")
-            yield Static(
-                "sample data — real hardware shows when run on the server",
-                id="detail-note",
-            )
+            yield Static(note, id="detail-note")
             for label, value in self._rows:
                 yield Static(f"[b]{label:<12}[/b]  {value}", classes="row")
         yield Footer()
@@ -82,7 +124,7 @@ class MainMenu(Screen):
 
 
 class ServctlApp(App):
-    CSS_PATH = "styles.tcss"
+    CSS = STYLES
     TITLE = APP_NAME
     SUB_TITLE = "Ubuntu Server Control"
     BINDINGS = [Binding("q", "quit", "Quit")]
