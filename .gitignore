@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# NEVER commit secrets — passwords, keys, tokens
+*.env
+.env
+secrets*
+*credentials*
