@@ -1,12 +1,11 @@
 """servctl — a menu-driven TUI for managing an Ubuntu server.
 
 Styled after a system installer: a black desktop with a centered white window in
-a separated white frame. Every screen uses that same window. The UI lives here;
-hardware reads live in data.py and persisted options live in settings.py.
+a separated white frame. The UI lives here; hardware reads live in data.py, the
+file browser in filebrowser.py, and persisted options in settings.py.
 
-Layout: MainMenu lists the categories (+ Preferences). Selecting a category
-pushes a CategoryScreen (which loads its data in a background worker, showing a
-spinner); Preferences pushes SettingsScreen. Esc / q goes back.
+Layout: MainMenu lists the categories. System Info / Network open a CategoryScreen;
+Storage opens a submenu (Disk Usage / File Browser); Preferences opens settings.
 """
 
 from __future__ import annotations
@@ -19,16 +18,13 @@ from textual.screen import Screen
 from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
 from servctl import data, settings
+from servctl.filebrowser import FileBrowserScreen
 
 # The display name shown in the UI. Change this one line to rename the app.
 APP_NAME = "servctl"
 
-# Each entry: (title, data function to call).
-MENU = [
-    ("System Info", data.get_system_overview),
-    ("Storage", data.get_storage),
-    ("Network", data.get_network),
-]
+# Top-level menu, in order.
+MENU_ITEMS = ["System Info", "Storage", "Network", "Preferences"]
 
 # Loading spinner frames — loops until data is ready.
 SPINNER_FRAMES = ["[.  ]", "[ - ]", "[  .]", "[ - ]"]
@@ -68,6 +64,13 @@ ListView > ListItem.-highlight {
 #content { height: auto; width: 100%; }
 #spinner { width: 100%; text-align: center; color: #000000; padding: 1 0; }
 .row { padding: $rowpad; background: #ffffff; color: #000000; }
+
+/* file browser (full screen, two panes) */
+#pathbar { background: $highlight; color: #ffffff; text-style: bold; width: 100%; padding: 0 1; }
+#browser { height: 1fr; }
+#listing { width: 42; background: #ffffff; color: #000000; }
+#preview { width: 1fr; background: #000000; color: #ffffff; padding: 0 1; }
+#preview-body { width: auto; }
 """
 
 
@@ -128,8 +131,6 @@ class CategoryScreen(Screen):
 
         start = time.monotonic()
         rows = self._fetch()
-        # keep the spinner up for a beat so the animation reads, never longer
-        # than needed once data is ready
         remaining = 0.5 - (time.monotonic() - start)
         if remaining > 0:
             time.sleep(remaining)
@@ -144,6 +145,31 @@ class CategoryScreen(Screen):
         content.mount(
             *[Static(f"[b]{label:<12}[/b]  {value}", classes="row") for label, value in rows]
         )
+
+
+class StorageMenu(Screen):
+    """Submenu for Storage: disk usage bars or the file browser."""
+
+    BINDINGS = [Binding("escape,backspace,q", "app.pop_screen", "Back")]
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        yield from _window(
+            Static("Storage", id="brand"),
+            Static("", id="subtitle"),
+            ListView(
+                ListItem(Label("Disk Usage"), id="s-usage"),
+                ListItem(Label("File Browser"), id="s-files"),
+                id="menu",
+            ),
+        )
+        yield Footer()
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if event.item.id == "s-usage":
+            self.app.push_screen(CategoryScreen("Storage", data.get_storage))
+        elif event.item.id == "s-files":
+            self.app.push_screen(FileBrowserScreen())
 
 
 class SettingsScreen(Screen):
@@ -192,10 +218,7 @@ class MainMenu(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
-        items = [
-            ListItem(Label(title), id=f"item-{i}") for i, (title, _fn) in enumerate(MENU)
-        ]
-        items.append(ListItem(Label("Preferences"), id="item-settings"))
+        items = [ListItem(Label(title), id=f"item-{i}") for i, title in enumerate(MENU_ITEMS)]
         yield from _window(
             Static(APP_NAME, id="brand"),
             Static("Ubuntu Server Control", id="subtitle"),
@@ -204,12 +227,16 @@ class MainMenu(Screen):
         yield Footer()
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
-        item_id = event.item.id or ""
-        if item_id == "item-settings":
-            self.app.push_screen(SettingsScreen())
-            return
-        title, fn = MENU[int(item_id.split("-")[1])]
-        self.app.push_screen(CategoryScreen(title, fn))
+        title = MENU_ITEMS[int((event.item.id or "item-0").split("-")[1])]
+        app = self.app
+        if title == "System Info":
+            app.push_screen(CategoryScreen("System Info", data.get_system_overview))
+        elif title == "Storage":
+            app.push_screen(StorageMenu())
+        elif title == "Network":
+            app.push_screen(CategoryScreen("Network", data.get_network))
+        elif title == "Preferences":
+            app.push_screen(SettingsScreen())
 
 
 class ServctlApp(App):
@@ -251,15 +278,29 @@ def _selftest() -> None:
     """Open every screen headlessly (no terminal needed) and report."""
     import asyncio
 
+    categories = [
+        ("System Info", data.get_system_overview),
+        ("Network", data.get_network),
+        ("Storage", data.get_storage),
+    ]
+
     async def run() -> None:
         app = ServctlApp()
         async with app.run_test() as pilot:
             await pilot.pause()
-            for title, fn in MENU:
+            for title, fn in categories:
                 app.push_screen(CategoryScreen(title, fn))
-                await asyncio.sleep(0.7)   # let the loader/spinner finish
+                await asyncio.sleep(0.7)
                 app.pop_screen()
                 await pilot.pause()
+            app.push_screen(StorageMenu())
+            await pilot.pause()
+            app.pop_screen()
+            await pilot.pause()
+            app.push_screen(FileBrowserScreen("~"))
+            await asyncio.sleep(0.8)
+            app.pop_screen()
+            await pilot.pause()
             app.push_screen(SettingsScreen())
             await pilot.pause()
             app.user_settings["highlight"] = settings.cycle(
@@ -269,7 +310,7 @@ def _selftest() -> None:
             await pilot.pause()
 
     asyncio.run(run())
-    print(f"selftest OK — LIVE={data.LIVE}, {len(MENU)} categories + preferences")
+    print("selftest OK — file browser + 3 categories + storage submenu + preferences")
 
 
 if __name__ == "__main__":
