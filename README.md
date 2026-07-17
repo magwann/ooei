@@ -1,20 +1,19 @@
 # servctl
 
 A menu-driven TUI (terminal user interface) for managing a headless Ubuntu
-server — styled after a system installer, in a blue palette. Built with
-[Textual](https://textual.textualize.io/).
+server — styled after a system installer (black desktop, white windows).
+Built with [Textual](https://textual.textualize.io/).
 
-The goal: make the things that are hard to see on a no-GUI server — USB drives,
-the wireless card, storage, network — visible and navigable through nice,
-extremely organized menus. Plus a file browser for getting around the disk.
+The goal: make the things that are hard to see on a no-GUI server — storage, the
+wireless card, system health — visible and navigable through nice, extremely
+organized menus.
 
-## Menu (v1)
+## Menu
 
-- **System Overview** — hostname, OS, kernel, CPU, memory, uptime
-- **Storage & Drives** — disks, partitions, USB drives, free space
+- **System Info** — hostname, OS, kernel, CPU (with usage bar), memory bar, uptime, load
+- **Storage** — a usage bar per filesystem
 - **Network** — interfaces, IP addresses, the wireless card
-- **USB & Peripherals** — connected USB + PCI devices
-- _(coming: File Browser, Installed Software, Power)_
+- **Preferences** — highlight color and display size (saved between runs)
 
 ## Run it
 
@@ -26,12 +25,20 @@ python3 -m venv .venv
 
 Keys: arrows to move, Enter to open, Esc/q to go back, q to quit.
 
+## Deploy to the server
+
+```bash
+./deploy.sh            # build a single-file bundle, copy to frankenserver, self-test
+```
+
+Then on the server: `python3 ~/servctl.pyz`.
+
 ## How it's built
 
-- `servctl/app.py` — the UI: screens, menus, navigation.
-- `servctl/data.py` — the data layer: returns hardware info. Ships with sample
-  data so the UI runs anywhere; real Linux commands get wired in per function
-  when running on the server.
-- `servctl/styles.tcss` — the blue installer theme.
+- `servctl/app.py` — the UI: screens, menus, navigation, styles (inline so the
+  whole app bundles into one file), and the loading spinner.
+- `servctl/data.py` — the data layer: returns hardware info (real Linux reads,
+  with sample data as a fallback off-Linux so the UI runs anywhere).
+- `servctl/settings.py` — persisted preferences (highlight color, display size).
 
 Develop the look on any machine; run it on the Ubuntu server for real data.
