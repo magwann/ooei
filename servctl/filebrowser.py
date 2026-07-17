@@ -5,6 +5,8 @@ the right. Folders show their contents, text files show their text, images rende
 as colored block art via `chafa`. Pressing Enter opens a file full-screen.
 
 Read-only by design — no deleting, moving, or renaming — so browsing is safe.
+Everything untrusted (file names, paths, file contents) is rendered as literal
+text, never parsed as markup, so odd names/contents can't crash the UI.
 
 (There's also a small secret in here. Type the old magic word and see.)
 """
@@ -17,6 +19,7 @@ import shutil
 import subprocess
 from datetime import datetime
 
+from rich.markup import escape
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
@@ -29,6 +32,7 @@ from servctl.game import SnakeGame
 
 _MAX_ENTRIES = 300
 _MAGIC = "xyzzy"
+_PSEUDO_ROOTS = ("/proc", "/sys", "/dev")  # reading files here can block/misbehave
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".ico"}
 
@@ -55,10 +59,11 @@ for _e in IMAGE_EXTS:
 
 
 def _entry_label(path: pathlib.Path, is_dir: bool) -> str:
+    name = escape(path.name)  # a name like "foo[1]" must not be read as markup
     if is_dir:
-        return f"[b]DIR  {path.name}/[/]"
+        return f"[b]DIR  {name}/[/]"
     tag = _TAG.get(_EXT_KIND.get(path.suffix.lower(), ""), "")
-    return f"{tag:<3}  {path.name}"
+    return f"{tag:<3}  {name}"
 
 
 def _safe_is_dir(path: pathlib.Path) -> bool:
@@ -66,6 +71,17 @@ def _safe_is_dir(path: pathlib.Path) -> bool:
         return path.is_dir()
     except OSError:
         return False
+
+
+def _is_readable_file(path: pathlib.Path) -> bool:
+    """A regular file we can safely read (not a dir/device/fifo, not under /proc)."""
+    try:
+        if not path.is_file():
+            return False
+    except OSError:
+        return False
+    text = str(path)
+    return not any(text == root or text.startswith(root + "/") for root in _PSEUDO_ROOTS)
 
 
 def _is_text(path: pathlib.Path) -> bool:
@@ -124,17 +140,20 @@ class FileViewScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
-        yield Static(f" {self.path}", id="pathbar")
+        yield Static(escape(f" {self.path}"), id="pathbar")
         with VerticalScroll(id="viewer"):
             yield Static("loading…", id="viewer-body")
         yield Footer()
 
     def on_mount(self) -> None:
-        self.call_after_refresh(lambda: self._render(self.size.width, self.size.height))
+        self.call_after_refresh(lambda: self._load_view(self.size.width, self.size.height))
 
     @work(thread=True, exclusive=True)
-    def _render(self, width: int, height: int) -> None:
-        body = self._build(width, height)
+    def _load_view(self, width: int, height: int) -> None:  # NB: not "_render" (Textual owns that)
+        try:
+            body = self._build(width, height)
+        except Exception as exc:
+            body = Text(f"(couldn't open: {exc})")
         self.app.call_from_thread(self._set, body)
 
     def _set(self, body) -> None:
@@ -143,7 +162,7 @@ class FileViewScreen(Screen):
         except Exception:
             pass
 
-    def _build(self, width: int, height: int):
+    def _build(self, width: int, height: int) -> Text:
         path = self.path
         try:
             if path.suffix.lower() in IMAGE_EXTS:
@@ -152,13 +171,14 @@ class FileViewScreen(Screen):
                                 "On the server:  sudo apt install chafa")
                 art = _run_chafa(path, max(10, width - 2), max(6, height - 4))
                 return Text.from_ansi(art) if art else Text("(couldn't render image)")
-            if _is_text(path):
-                return path.read_bytes()[:1_000_000].decode("utf-8", errors="replace") or "(empty file)"
-            return f"{_meta(path)}\n\n(binary file — can't show as text)"
+            if _is_readable_file(path) and _is_text(path):
+                content = path.read_bytes()[:1_000_000].decode("utf-8", errors="replace")
+                return Text(content or "(empty file)")
+            return Text(f"{_meta(path)}\n\n(no text preview for this file)")
         except PermissionError:
-            return "(permission denied)"
+            return Text("(permission denied)")
         except Exception as exc:
-            return f"(couldn't open: {exc})"
+            return Text(f"(couldn't open: {exc})")
 
     def action_scroll_down(self) -> None:
         self.query_one("#viewer").scroll_down()
@@ -218,7 +238,7 @@ class FileBrowserScreen(Screen):
             await self._reload()
 
     async def _reload(self) -> None:
-        self.query_one("#pathbar", Static).update(f" {self.path}")
+        self.query_one("#pathbar", Static).update(escape(f" {self.path}"))
         listing = self.query_one("#listing", ListView)
         await listing.clear()  # await so old items are gone before re-adding same IDs
         self.entries = [None]  # index 0 is always the parent ".."
@@ -273,7 +293,10 @@ class FileBrowserScreen(Screen):
 
     @work(thread=True, exclusive=True)
     def _render_preview(self, target, width: int, height: int) -> None:
-        body = self._build_preview(target, width, height)
+        try:
+            body = self._build_preview(target, width, height)
+        except Exception as exc:
+            body = Text(f"(preview error: {exc})")
         self.app.call_from_thread(self._set_preview, body)
 
     def _set_preview(self, body) -> None:
@@ -282,36 +305,36 @@ class FileBrowserScreen(Screen):
         except Exception:
             pass  # screen closed mid-render
 
-    def _build_preview(self, target, width: int, height: int):
+    def _build_preview(self, target, width: int, height: int) -> Text:
         if target is None:
-            return "Parent directory  (..)"
+            return Text("Parent directory  (..)")
         try:
             if _safe_is_dir(target):
                 return self._dir_preview(target)
             if target.suffix.lower() in IMAGE_EXTS:
                 return self._image_preview(target, width, height)
-            if _is_text(target):
+            if _is_readable_file(target) and _is_text(target):
                 return self._text_preview(target)
-            return _meta(target) + "\n\n(binary file — no text preview)"
+            return Text(f"{_meta(target)}\n\n(no text preview for this file)")
         except PermissionError:
-            return "(permission denied)"
+            return Text("(permission denied)")
         except Exception as exc:
-            return f"(couldn't preview: {exc})"
+            return Text(f"(couldn't preview: {exc})")
 
-    def _dir_preview(self, path: pathlib.Path) -> str:
+    def _dir_preview(self, path: pathlib.Path) -> Text:
         try:
             names = sorted(os.listdir(path))
         except OSError:
-            return "(cannot read folder)"
+            return Text("(cannot read folder)")
         lines = [(n + "/" if _safe_is_dir(path / n) else n) for n in names[:80]]
-        return f"{path.name}/   —   {len(names)} items\n\n" + "\n".join(lines)
+        return Text(f"{path.name}/   —   {len(names)} items\n\n" + "\n".join(lines))
 
-    def _text_preview(self, path: pathlib.Path) -> str:
+    def _text_preview(self, path: pathlib.Path) -> Text:
         text = path.read_bytes()[:65536].decode("utf-8", errors="replace")
         body = "\n".join(text.splitlines()[:300])
-        return f"{_meta(path)}\n{'─' * 20}\n{body}\n\n(press Enter to open full-screen)"
+        return Text(f"{_meta(path)}\n{'─' * 20}\n{body}\n\n(press Enter to open full-screen)")
 
-    def _image_preview(self, path: pathlib.Path, width: int, height: int):
+    def _image_preview(self, path: pathlib.Path, width: int, height: int) -> Text:
         if not shutil.which("chafa"):
             return Text(f"{_meta(path)}\n\nImage preview needs 'chafa'.\n"
                         "On the server:  sudo apt install chafa")

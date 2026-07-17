@@ -71,6 +71,11 @@ ListView > ListItem.-highlight {
 #listing { width: 42; background: #ffffff; color: #000000; }
 #preview { width: 1fr; background: #000000; color: #ffffff; padding: 0 1; }
 #preview-body { width: auto; }
+
+/* full-screen file viewer + game board */
+#viewer { height: 1fr; background: #000000; color: #ffffff; padding: 0 1; }
+#viewer-body { width: auto; }
+#board { color: #ffffff; }
 """
 
 
@@ -299,7 +304,15 @@ def _selftest() -> None:
             await pilot.pause()
             app.push_screen(FileBrowserScreen("~"))
             await asyncio.sleep(0.8)
-            app.pop_screen()
+            # type the secret to launch the hidden game
+            for ch in "xyzzy":
+                await pilot.press(ch)
+            await pilot.pause()
+            assert type(app.screen).__name__ == "SnakeGame", app.screen
+            await asyncio.sleep(0.3)
+            app.pop_screen()  # leave game
+            await pilot.pause()
+            app.pop_screen()  # leave browser
             await pilot.pause()
             app.push_screen(SettingsScreen())
             await pilot.pause()

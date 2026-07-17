@@ -1,10 +1,12 @@
 """File browser screen for servctl.
 
-Two panes: a directory listing with icons on the left, a preview on the right.
-Folders show their contents, text files show their text, images render as colored
-block art via `chafa` (if installed), and everything else shows metadata.
+Two panes: a directory listing (with type badges) on the left, a live preview on
+the right. Folders show their contents, text files show their text, images render
+as colored block art via `chafa`. Pressing Enter opens a file full-screen.
 
 Read-only by design — no deleting, moving, or renaming — so browsing is safe.
+
+(There's also a small secret in here. Type the old magic word and see.)
 """
 
 from __future__ import annotations
@@ -23,32 +25,40 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
-# How many entries to show in one folder before truncating (keeps huge dirs snappy).
+from servctl.game import SnakeGame
+
 _MAX_ENTRIES = 300
+_MAGIC = "xyzzy"
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".ico"}
 
-_KIND_ICON = {
-    "dir": "📁", "image": "🖼", "python": "🐍", "archive": "📦",
-    "audio": "🎵", "video": "🎬", "config": "⚙", "text": "📄",
+# Type badges — plain letters so they render on ANY terminal (unlike emoji).
+_TAG = {
+    "dir": "DIR", "image": "IMG", "python": "PY", "code": "COD", "archive": "ZIP",
+    "audio": "AUD", "video": "VID", "config": "CFG", "text": "TXT",
 }
 _EXT_KIND = {
     ".py": "python",
+    ".sh": "code", ".js": "code", ".ts": "code", ".c": "code", ".h": "code",
+    ".rs": "code", ".go": "code", ".rb": "code", ".java": "code", ".cpp": "code",
+    ".html": "code", ".css": "code",
     ".zip": "archive", ".tar": "archive", ".gz": "archive", ".xz": "archive",
     ".bz2": "archive", ".7z": "archive", ".zst": "archive",
     ".mp3": "audio", ".wav": "audio", ".flac": "audio", ".ogg": "audio", ".m4a": "audio",
     ".mp4": "video", ".mkv": "video", ".mov": "video", ".avi": "video", ".webm": "video",
     ".conf": "config", ".cfg": "config", ".ini": "config", ".yaml": "config",
     ".yml": "config", ".toml": "config", ".json": "config", ".env": "config",
+    ".txt": "text", ".md": "text", ".log": "text", ".rst": "text",
 }
 for _e in IMAGE_EXTS:
     _EXT_KIND[_e] = "image"
 
 
-def _icon(path: pathlib.Path, is_dir: bool) -> str:
+def _entry_label(path: pathlib.Path, is_dir: bool) -> str:
     if is_dir:
-        return _KIND_ICON["dir"]
-    return _KIND_ICON.get(_EXT_KIND.get(path.suffix.lower(), "text"), "📄")
+        return f"[b]DIR  {path.name}/[/]"
+    tag = _TAG.get(_EXT_KIND.get(path.suffix.lower(), ""), "")
+    return f"{tag:<3}  {path.name}"
 
 
 def _safe_is_dir(path: pathlib.Path) -> bool:
@@ -75,6 +85,17 @@ def _human(num_bytes: float) -> str:
     return f"{num:.1f}T"
 
 
+def _meta(path: pathlib.Path) -> str:
+    try:
+        stat = path.stat()
+        size = _human(stat.st_size)
+        when = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
+    except OSError:
+        size, when = "?", "?"
+    kind = path.suffix.lower().lstrip(".") or "file"
+    return f"{path.name}\n{kind} · {size} · {when}"
+
+
 def _run_chafa(path: pathlib.Path, width: int, height: int) -> str | None:
     try:
         result = subprocess.run(
@@ -84,6 +105,72 @@ def _run_chafa(path: pathlib.Path, width: int, height: int) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout if result.returncode == 0 else None
+
+
+class FileViewScreen(Screen):
+    """Full-screen view of one file: text scrolls; images render large."""
+
+    BINDINGS = [
+        Binding("escape,backspace,q", "app.pop_screen", "Back"),
+        Binding("down,j", "scroll_down", "", show=False),
+        Binding("up,k", "scroll_up", "", show=False),
+        Binding("pagedown,space", "page_down", "", show=False),
+        Binding("pageup", "page_up", "", show=False),
+    ]
+
+    def __init__(self, path: pathlib.Path) -> None:
+        super().__init__()
+        self.path = path
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        yield Static(f" {self.path}", id="pathbar")
+        with VerticalScroll(id="viewer"):
+            yield Static("loading…", id="viewer-body")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.call_after_refresh(lambda: self._render(self.size.width, self.size.height))
+
+    @work(thread=True, exclusive=True)
+    def _render(self, width: int, height: int) -> None:
+        body = self._build(width, height)
+        self.app.call_from_thread(self._set, body)
+
+    def _set(self, body) -> None:
+        try:
+            self.query_one("#viewer-body", Static).update(body)
+        except Exception:
+            pass
+
+    def _build(self, width: int, height: int):
+        path = self.path
+        try:
+            if path.suffix.lower() in IMAGE_EXTS:
+                if not shutil.which("chafa"):
+                    return Text(f"{_meta(path)}\n\nImage view needs 'chafa'.\n"
+                                "On the server:  sudo apt install chafa")
+                art = _run_chafa(path, max(10, width - 2), max(6, height - 4))
+                return Text.from_ansi(art) if art else Text("(couldn't render image)")
+            if _is_text(path):
+                return path.read_bytes()[:1_000_000].decode("utf-8", errors="replace") or "(empty file)"
+            return f"{_meta(path)}\n\n(binary file — can't show as text)"
+        except PermissionError:
+            return "(permission denied)"
+        except Exception as exc:
+            return f"(couldn't open: {exc})"
+
+    def action_scroll_down(self) -> None:
+        self.query_one("#viewer").scroll_down()
+
+    def action_scroll_up(self) -> None:
+        self.query_one("#viewer").scroll_up()
+
+    def action_page_down(self) -> None:
+        self.query_one("#viewer").scroll_page_down()
+
+    def action_page_up(self) -> None:
+        self.query_one("#viewer").scroll_page_up()
 
 
 class FileBrowserScreen(Screen):
@@ -98,6 +185,7 @@ class FileBrowserScreen(Screen):
         super().__init__()
         self.path = pathlib.Path(os.path.expanduser(start)).resolve()
         self.entries: list[pathlib.Path | None] = []
+        self._magic = ""
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -108,23 +196,33 @@ class FileBrowserScreen(Screen):
                 yield Static("", id="preview-body")
         yield Footer()
 
-    def on_mount(self) -> None:
-        self._reload()
+    async def on_mount(self) -> None:
+        await self._reload()
+
+    # --- secret ----------------------------------------------------------- #
+
+    def on_key(self, event) -> None:
+        char = getattr(event, "character", None)
+        if char and char.isalpha():
+            self._magic = (self._magic + char.lower())[-len(_MAGIC):]
+            if self._magic == _MAGIC:
+                self._magic = ""
+                self.app.push_screen(SnakeGame())
 
     # --- navigation ------------------------------------------------------- #
 
-    def action_up(self) -> None:
+    async def action_up(self) -> None:
         parent = self.path.parent
         if parent != self.path:
             self.path = parent
-            self._reload()
+            await self._reload()
 
-    def _reload(self) -> None:
-        self.query_one("#pathbar", Static).update(f" 📂  {self.path}")
+    async def _reload(self) -> None:
+        self.query_one("#pathbar", Static).update(f" {self.path}")
         listing = self.query_one("#listing", ListView)
-        listing.clear()
+        await listing.clear()  # await so old items are gone before re-adding same IDs
         self.entries = [None]  # index 0 is always the parent ".."
-        listing.append(ListItem(Label("📁  .."), id="e0"))
+        listing.append(ListItem(Label("[b]DIR  ..[/]"), id="e0"))
         try:
             children = sorted(
                 self.path.iterdir(),
@@ -134,9 +232,7 @@ class FileBrowserScreen(Screen):
             children = []
             self.query_one("#preview-body", Static).update("(cannot read this folder)")
         for i, child in enumerate(children[:_MAX_ENTRIES], start=1):
-            listing.append(
-                ListItem(Label(f"{_icon(child, _safe_is_dir(child))}  {child.name}"), id=f"e{i}")
-            )
+            listing.append(ListItem(Label(_entry_label(child, _safe_is_dir(child))), id=f"e{i}"))
             self.entries.append(child)
         if len(children) > _MAX_ENTRIES:
             listing.append(ListItem(Label(f"… {len(children) - _MAX_ENTRIES} more"), id="emore"))
@@ -151,18 +247,21 @@ class FileBrowserScreen(Screen):
     # --- events ----------------------------------------------------------- #
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
-        if event.item is not None and event.item.id and event.item.id.startswith("e") and event.item.id != "emore":
-            self._preview_for(int(event.item.id[1:]))
+        item = event.item
+        if item is not None and item.id and item.id.startswith("e") and item.id != "emore":
+            self._preview_for(int(item.id[1:]))
 
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
+    async def on_list_view_selected(self, event: ListView.Selected) -> None:
         if not event.item.id or not event.item.id.startswith("e") or event.item.id == "emore":
             return
         target = self.entries[int(event.item.id[1:])]
         if target is None:
-            self.action_up()
+            await self.action_up()
         elif _safe_is_dir(target):
             self.path = target
-            self._reload()
+            await self._reload()
+        else:
+            self.app.push_screen(FileViewScreen(target))
 
     # --- preview ---------------------------------------------------------- #
 
@@ -193,10 +292,10 @@ class FileBrowserScreen(Screen):
                 return self._image_preview(target, width, height)
             if _is_text(target):
                 return self._text_preview(target)
-            return self._meta(target) + "\n\n(binary file — no text preview)"
+            return _meta(target) + "\n\n(binary file — no text preview)"
         except PermissionError:
             return "(permission denied)"
-        except Exception as exc:  # never let a preview crash the browser
+        except Exception as exc:
             return f"(couldn't preview: {exc})"
 
     def _dir_preview(self, path: pathlib.Path) -> str:
@@ -204,32 +303,21 @@ class FileBrowserScreen(Screen):
             names = sorted(os.listdir(path))
         except OSError:
             return "(cannot read folder)"
-        lines = [("📁 " if _safe_is_dir(path / n) else "📄 ") + n for n in names[:80]]
+        lines = [(n + "/" if _safe_is_dir(path / n) else n) for n in names[:80]]
         return f"{path.name}/   —   {len(names)} items\n\n" + "\n".join(lines)
 
     def _text_preview(self, path: pathlib.Path) -> str:
         text = path.read_bytes()[:65536].decode("utf-8", errors="replace")
         body = "\n".join(text.splitlines()[:300])
-        return f"{self._meta(path)}\n{'─' * 20}\n{body}"
+        return f"{_meta(path)}\n{'─' * 20}\n{body}\n\n(press Enter to open full-screen)"
 
     def _image_preview(self, path: pathlib.Path, width: int, height: int):
         if not shutil.which("chafa"):
-            return Text(
-                f"{self._meta(path)}\n\nImage preview needs 'chafa'.\n"
-                "On the server:  sudo apt install chafa"
-            )
+            return Text(f"{_meta(path)}\n\nImage preview needs 'chafa'.\n"
+                        "On the server:  sudo apt install chafa")
         art = _run_chafa(path, width, height)
         if art is None:
-            return Text(f"{self._meta(path)}\n\n(chafa couldn't render this image)")
+            return Text(f"{_meta(path)}\n\n(chafa couldn't render this image)")
         rendered = Text.from_ansi(art)
-        rendered.append(f"\n{self._meta(path)}")
+        rendered.append(f"\n{_meta(path)}")
         return rendered
-
-    def _meta(self, path: pathlib.Path) -> str:
-        try:
-            stat = path.stat()
-            size, when = _human(stat.st_size), datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
-        except OSError:
-            size, when = "?", "?"
-        kind = path.suffix.lower().lstrip(".") or "file"
-        return f"{path.name}\n{kind} · {size} · {when}"

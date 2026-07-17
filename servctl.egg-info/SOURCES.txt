@@ -5,6 +5,7 @@ servctl/__main__.py
 servctl/app.py
 servctl/data.py
 servctl/filebrowser.py
+servctl/game.py
 servctl/settings.py
 servctl.egg-info/PKG-INFO
 servctl.egg-info/SOURCES.txt
