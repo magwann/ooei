@@ -70,20 +70,14 @@ def _human(num_bytes: float) -> str:
 def get_system_overview() -> list[tuple[str, str]]:
     if not LIVE:
         return _SAMPLE_SYSTEM
-    rows = [
+    return [
         ("Hostname", socket.gethostname()),
         ("OS", _os_pretty_name()),
         ("Kernel", platform.release()),
         ("CPU", _cpu_model()),
+        ("Uptime", _uptime()),
+        ("Load avg", _loadavg()),
     ]
-    cpu = _cpu_usage()
-    if cpu is not None:
-        rows.append(("CPU usage", _bar(cpu)))
-    frac, detail = _mem()
-    rows.append(("Memory", f"{_bar(frac)}  {detail}"))
-    rows.append(("Uptime", _uptime()))
-    rows.append(("Load avg", _loadavg()))
-    return rows
 
 
 def _os_pretty_name() -> str:
@@ -155,15 +149,27 @@ def _loadavg() -> str:
 # Storage  —  one usage bar per real (non-pseudo) filesystem
 # --------------------------------------------------------------------------- #
 
-def get_storage() -> list[tuple[str, str]]:
+def get_usage() -> list[tuple[str, str]]:
+    """CPU + memory + per-filesystem usage bars (the Disk Usage screen)."""
     if not LIVE:
-        return _SAMPLE_STORAGE
+        return _SAMPLE_USAGE
+    rows: list[tuple[str, str]] = []
+    cpu = _cpu_usage()
+    if cpu is not None:
+        rows.append(("CPU usage", _bar(cpu)))
+    frac, detail = _mem()
+    rows.append(("Memory", f"{_bar(frac)}  {detail}"))
+    rows.extend(_filesystems())
+    return rows or _SAMPLE_USAGE
+
+
+def _filesystems() -> list[tuple[str, str]]:
     out = _run(
         ["df", "-B1", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs",
          "-x", "overlay", "-x", "efivarfs"]
     )
     if not out:
-        return _SAMPLE_STORAGE
+        return []
     rows: list[tuple[str, str]] = []
     for line in out.splitlines()[1:]:            # skip the header row
         parts = line.split()
@@ -177,7 +183,7 @@ def get_storage() -> list[tuple[str, str]]:
             continue
         mount = parts[5]
         rows.append((mount, f"{_bar(used / size)}  {_human(used)}/{_human(size)}"))
-    return rows or _SAMPLE_STORAGE
+    return rows
 
 
 # --------------------------------------------------------------------------- #
@@ -219,13 +225,13 @@ _SAMPLE_SYSTEM = [
     ("OS", "Ubuntu 26.04 LTS"),
     ("Kernel", "7.0.0-14-generic"),
     ("CPU", "Intel Core i5-5257U  (4 cores)"),
-    ("CPU usage", _bar(0.12)),
-    ("Memory", f"{_bar(0.62)}  4.9/8.0 GiB"),
     ("Uptime", "1 days, 03:42"),
     ("Load avg", "0.07  0.06  0.01"),
 ]
 
-_SAMPLE_STORAGE = [
+_SAMPLE_USAGE = [
+    ("CPU usage", _bar(0.12)),
+    ("Memory", f"{_bar(0.62)}  4.9/8.0 GiB"),
     ("/", f"{_bar(0.40)}  92G/230G"),
     ("/boot", f"{_bar(0.28)}  560M/2G"),
     ("/boot/efi", f"{_bar(0.05)}  50M/1G"),

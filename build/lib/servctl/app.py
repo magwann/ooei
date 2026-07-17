@@ -135,7 +135,10 @@ class CategoryScreen(Screen):
         import time
 
         start = time.monotonic()
-        rows = self._fetch()
+        try:
+            rows = self._fetch()
+        except Exception:
+            rows = [("error", "could not read this screen")]
         remaining = 0.5 - (time.monotonic() - start)
         if remaining > 0:
             time.sleep(remaining)

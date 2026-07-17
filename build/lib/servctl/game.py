@@ -49,14 +49,21 @@ class SnakeGame(Screen):
         self.pending = "R"
         self.score = 0
         self.dead = False
+        self.won = False
         self.food = self._place_food()
         self._draw()
 
-    def _place_food(self) -> tuple[int, int]:
-        while True:
-            spot = (random.randint(1, _W - 2), random.randint(1, _H - 2))
-            if spot not in self.snake:
-                return spot
+    def _place_food(self):
+        # Pick from the free cells; if the board is full, there's no food (a win)
+        # — avoids an infinite loop that would freeze the app.
+        snake = set(self.snake)
+        free = [
+            (x, y)
+            for x in range(1, _W - 1)
+            for y in range(1, _H - 1)
+            if (x, y) not in snake
+        ]
+        return random.choice(free) if free else None
 
     def action_turn(self, new: str) -> None:
         if new != _OPPOSITE.get(self.direction):
@@ -80,6 +87,9 @@ class SnakeGame(Screen):
         if head == self.food:
             self.score += 1
             self.food = self._place_food()
+            if self.food is None:            # whole board filled
+                self.won = True
+                self.dead = True
         else:
             self.snake.pop()
         self._draw()
@@ -103,6 +113,8 @@ class SnakeGame(Screen):
                     cells.append(" ")
             lines.append("".join(cells))
         status = f"[b] SNAKE [/]   score {self.score}"
-        if self.dead:
+        if self.won:
+            status += "   —   [#3fb950]YOU WIN![/]  (press r)"
+        elif self.dead:
             status += "   —   [#f85149]GAME OVER[/]  (press r)"
         self.query_one("#board", Static).update(status + "\n" + "\n".join(lines))
