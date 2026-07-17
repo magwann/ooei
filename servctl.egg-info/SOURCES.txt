@@ -7,6 +7,7 @@ servctl/data.py
 servctl/filebrowser.py
 servctl/game.py
 servctl/settings.py
+servctl/terminal.py
 servctl.egg-info/PKG-INFO
 servctl.egg-info/SOURCES.txt
 servctl.egg-info/dependency_links.txt

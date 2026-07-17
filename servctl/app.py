@@ -10,6 +10,7 @@ Storage opens a submenu (Disk Usage / File Browser); Preferences opens settings.
 
 from __future__ import annotations
 
+from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -25,7 +26,7 @@ from servctl.terminal import TerminalScreen
 APP_NAME = "servctl"
 
 # Top-level menu, in order.
-MENU_ITEMS = ["System Info", "Storage", "Network", "Terminal", "Preferences"]
+MENU_ITEMS = ["System Info", "Storage", "Network", "Terminal", "Power", "Preferences"]
 
 # Loading spinner frames — loops until data is ready.
 SPINNER_FRAMES = ["[.  ]", "[ - ]", "[  .]", "[ - ]"]
@@ -82,6 +83,8 @@ ListView > ListItem.-highlight {
 #term-scroll { height: 1fr; background: #000000; color: #ffffff; padding: 0 1; }
 #term-output { width: auto; }
 #cmd { background: #000000; color: #ffffff; border: round #555555; margin: 0 1 1 1; }
+
+#power-msg { width: 100%; color: #000000; }
 """
 
 
@@ -186,6 +189,115 @@ class StorageMenu(Screen):
             self.app.push_screen(FileBrowserScreen())
 
 
+class PowerScreen(Screen):
+    """Battery readout + reboot / shutdown (each behind a confirmation)."""
+
+    BINDINGS = [Binding("escape,backspace,q", "app.pop_screen", "Back")]
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        battery = data.get_battery()
+        if battery is not None:
+            pct, status = battery
+            subtitle = f"Battery  {data.battery_bar(pct)}  {status}"
+        else:
+            subtitle = "No battery detected"
+        yield from _window(
+            Static("Power", id="brand"),
+            Static(subtitle, id="subtitle"),
+            ListView(
+                ListItem(Label("Reboot"), id="p-reboot"),
+                ListItem(Label("Shut down"), id="p-shutdown"),
+                id="menu",
+            ),
+        )
+        yield Footer()
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if event.item.id == "p-reboot":
+            self.app.push_screen(ConfirmScreen("Reboot", "reboot"))
+        elif event.item.id == "p-shutdown":
+            self.app.push_screen(ConfirmScreen("Shut down", "poweroff"))
+
+
+class ConfirmScreen(Screen):
+    """Yes/No guard in front of a destructive power action (defaults to Cancel)."""
+
+    BINDINGS = [Binding("escape,backspace,q", "app.pop_screen", "Cancel")]
+
+    def __init__(self, label: str, command: str) -> None:
+        super().__init__()
+        self.label = label
+        self.command = command
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        yield from _window(
+            Static(f"{self.label}?", id="brand"),
+            Static("This affects the server immediately.", id="subtitle"),
+            ListView(
+                ListItem(Label("Cancel"), id="c-no"),
+                ListItem(Label(f"Yes, {self.label.lower()}"), id="c-yes"),
+                id="menu",
+            ),
+        )
+        yield Footer()
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if event.item.id == "c-yes":
+            self.app.switch_screen(PowerResultScreen(self.label, self.command))
+        else:
+            self.app.pop_screen()
+
+
+class PowerResultScreen(Screen):
+    """Runs the systemctl command and shows the result (or the error)."""
+
+    BINDINGS = [Binding("escape,backspace,q", "app.pop_screen", "Back")]
+
+    def __init__(self, label: str, command: str) -> None:
+        super().__init__()
+        self.label = label
+        self.command = command
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        yield from _window(
+            Static(self.label, id="brand"),
+            Static("", id="subtitle"),
+            Static("working…", id="power-msg"),
+        )
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self._run_power()
+
+    @work(thread=True)
+    def _run_power(self) -> None:
+        import subprocess
+
+        try:
+            result = subprocess.run(
+                ["systemctl", self.command], capture_output=True, text=True, timeout=15
+            )
+            if result.returncode == 0:
+                msg = f"{self.label} initiated — the connection will drop."
+            else:
+                err = (result.stderr or result.stdout).strip()
+                msg = (f"Could not {self.label.lower()}:\n{err}\n\n"
+                       "This usually needs privileges — launch servctl with sudo\n"
+                       "(sudo python3 ~/servctl.pyz) to reboot/shut down.")
+        except Exception as exc:
+            msg = f"Error: {exc}"
+        self.app.call_from_thread(self._show, msg)
+
+    def _show(self, msg: str) -> None:
+        try:
+            self.query_one("#power-msg", Static).update(Text(msg))
+        except Exception:
+            pass
+
+
 class SettingsScreen(Screen):
     """Preferences — highlight color and display size. Enter cycles a value."""
 
@@ -251,6 +363,8 @@ class MainMenu(Screen):
             app.push_screen(CategoryScreen("Network", data.get_network))
         elif title == "Terminal":
             app.push_screen(TerminalScreen())
+        elif title == "Power":
+            app.push_screen(PowerScreen())
         elif title == "Preferences":
             app.push_screen(SettingsScreen())
 
@@ -333,6 +447,15 @@ def _selftest() -> None:
             await pilot.pause()
             await asyncio.sleep(0.4)
             assert any("servctl_terminal_ok" in (out or "") for _, out in term.history), "terminal did not run"
+            app.pop_screen()
+            await pilot.pause()
+            # Power screens: render only — never actually reboot during a test
+            app.push_screen(PowerScreen())
+            await pilot.pause()
+            app.push_screen(ConfirmScreen("Reboot", "reboot"))
+            await pilot.pause()
+            app.pop_screen()
+            await pilot.pause()
             app.pop_screen()
             await pilot.pause()
             app.push_screen(SettingsScreen())
