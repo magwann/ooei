@@ -134,7 +134,35 @@ class ServctlApp(App):
 
 
 def main() -> None:
+    import sys
+
+    if "--selftest" in sys.argv:
+        _selftest()
+        return
     ServctlApp().run()
+
+
+def _selftest() -> None:
+    """Open every screen headlessly (no terminal needed) and report.
+
+    Handy for verifying a deploy: on the server this also exercises the real
+    hardware reads, so a clean pass means the parsing didn't choke on real data.
+    """
+    import asyncio
+
+    async def run() -> None:
+        app = ServctlApp()
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            for _ in range(len(MENU)):
+                await pilot.press("down", "enter")
+                await pilot.pause()
+                assert app.screen.__class__.__name__ == "CategoryScreen"
+                await pilot.press("escape")
+                await pilot.pause()
+
+    asyncio.run(run())
+    print(f"selftest OK — LIVE={data.LIVE}, all {len(MENU)} screens open")
 
 
 if __name__ == "__main__":

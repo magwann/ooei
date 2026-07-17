@@ -1,0 +1,12 @@
+README.md
+pyproject.toml
+servctl/__init__.py
+servctl/__main__.py
+servctl/app.py
+servctl/data.py
+servctl.egg-info/PKG-INFO
+servctl.egg-info/SOURCES.txt
+servctl.egg-info/dependency_links.txt
+servctl.egg-info/entry_points.txt
+servctl.egg-info/requires.txt
+servctl.egg-info/top_level.txt

@@ -1,0 +1,6 @@
+Metadata-Version: 2.4
+Name: servctl
+Version: 0.1.0
+Summary: A menu-driven TUI for managing an Ubuntu server.
+Requires-Python: >=3.9
+Requires-Dist: textual>=8.0

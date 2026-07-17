@@ -11,3 +11,7 @@ __pycache__/
 .env
 secrets*
 *credentials*
+
+# build output
+dist/
+*.pyz
