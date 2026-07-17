@@ -1,16 +1,17 @@
 """servctl — a menu-driven TUI for managing an Ubuntu server.
 
-Styled after a system installer (black desktop, white windows, colored highlight).
-The UI lives here; the "read the real hardware" logic lives in data.py and the
-persisted user options live in settings.py, so we can build the look on a Mac
-and run the real thing on the server.
+Styled after a system installer: a black desktop with a centered white window in
+a separated white frame. Every screen uses that same window. The UI lives here;
+hardware reads live in data.py and persisted options live in settings.py.
 
-Layout: MainMenu lists the categories (+ Settings). Selecting a category pushes
-a CategoryScreen; selecting Settings pushes SettingsScreen. Esc / q goes back.
+Layout: MainMenu lists the categories (+ Preferences). Selecting a category
+pushes a CategoryScreen (which loads its data in a background worker, showing a
+spinner); Preferences pushes SettingsScreen. Esc / q goes back.
 """
 
 from __future__ import annotations
 
+from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Center, Middle, Vertical
@@ -22,24 +23,26 @@ from servctl import data, settings
 # The display name shown in the UI. Change this one line to rename the app.
 APP_NAME = "servctl"
 
-# Each entry: (title, one-line description, data function to call).
+# Each entry: (title, data function to call).
 MENU = [
-    ("System Overview", "Hostname, OS, CPU, memory, uptime", data.get_system_overview),
-    ("Storage & Drives", "Disks, partitions, USB drives, free space", data.get_storage),
-    ("Network", "Interfaces, IP addresses, the wireless card", data.get_network),
-    ("USB & Peripherals", "Everything plugged in + PCI devices", data.get_usb),
+    ("System Info", data.get_system_overview),
+    ("Storage", data.get_storage),
+    ("Network", data.get_network),
 ]
+
+# Loading spinner frames — loops until data is ready.
+SPINNER_FRAMES = ["[.  ]", "[ - ]", "[  .]", "[ - ]"]
 
 # Styles are inlined (not a separate .tcss file) so the whole app bundles into a
 # single deployable file. $highlight / $boxpad / $rowpad / $menuwidth come from
 # settings.py via ServctlApp.get_css_variables(), so they change live.
 STYLES = """
-Screen { background: #000000; color: #ffffff; }
+Screen { background: #000000; color: #ffffff; align: center middle; }
 
 Header { background: #000000; color: #ffffff; text-style: bold; }
 Footer { background: #000000; color: #ffffff; }
 
-/* main menu: white window inside a separated white frame */
+/* the shared window: a white box inside a separated white frame */
 #menu-frame {
     width: auto; height: auto;
     padding: 1 2;
@@ -54,33 +57,52 @@ Footer { background: #000000; color: #ffffff; }
 }
 #brand { text-align: center; text-style: bold; color: #000000; width: 100%; }
 #subtitle { text-align: center; color: #333333; width: 100%; margin-bottom: 1; }
-#menu { height: auto; background: #ffffff; color: #000000; border: none; }
 
+#menu { height: auto; background: #ffffff; color: #000000; border: none; }
 ListView > ListItem { padding: $rowpad; background: #ffffff; color: #000000; }
 ListView > ListItem.-highlight {
     background: $highlight; color: #ffffff; text-style: bold;
 }
 
-/* category detail: white window */
-#detail { padding: $boxpad; background: #ffffff; color: #000000; }
-#detail-title {
-    background: $highlight; color: #ffffff; text-style: bold;
-    padding: 0 1; width: 100%;
-}
-#detail-note { color: #555555; margin-bottom: 1; }
+/* category detail content */
+#content { height: auto; width: 100%; }
+#spinner { width: 100%; text-align: center; color: #000000; padding: 1 0; }
 .row { padding: $rowpad; background: #ffffff; color: #000000; }
 """
 
 
+class Spinner(Static):
+    """A tiny looping ASCII loading animation."""
+
+    def on_mount(self) -> None:
+        self._frame = 0
+        self.update(f"{SPINNER_FRAMES[0]}  loading")
+        self.set_interval(0.18, self._advance)
+
+    def _advance(self) -> None:
+        self._frame = (self._frame + 1) % len(SPINNER_FRAMES)
+        self.update(f"{SPINNER_FRAMES[self._frame]}  loading")
+
+
+def _window(*children):
+    """Yield the shared centered white-window layout wrapping the given children."""
+    with Middle():
+        with Center():
+            with Vertical(id="menu-frame"):
+                with Vertical(id="menu-box"):
+                    for child in children:
+                        yield child
+
+
 class CategoryScreen(Screen):
-    """Drill-down screen showing one category's rows."""
+    """Drill-down screen. Loads its rows in a worker, showing the spinner."""
 
     BINDINGS = [Binding("escape,backspace,q", "app.pop_screen", "Back")]
 
-    def __init__(self, title: str, rows: list[tuple[str, str]]) -> None:
+    def __init__(self, title: str, fetch) -> None:
         super().__init__()
         self._title = title
-        self._rows = rows
+        self._fetch = fetch
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -89,32 +111,57 @@ class CategoryScreen(Screen):
             if data.LIVE
             else "sample data — real hardware shows when run on the server"
         )
-        with Vertical(id="detail"):
-            yield Static(f" {self._title} ", id="detail-title")
-            yield Static(note, id="detail-note")
-            for label, value in self._rows:
-                yield Static(f"[b]{label:<12}[/b]  {value}", classes="row")
+        yield from _window(
+            Static(self._title, id="brand"),
+            Static(note, id="subtitle"),
+            Vertical(id="content"),
+        )
         yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#content").mount(Spinner(id="spinner"))
+        self._load()
+
+    @work(thread=True, exclusive=True)
+    def _load(self) -> None:
+        import time
+
+        start = time.monotonic()
+        rows = self._fetch()
+        # keep the spinner up for a beat so the animation reads, never longer
+        # than needed once data is ready
+        remaining = 0.5 - (time.monotonic() - start)
+        if remaining > 0:
+            time.sleep(remaining)
+        self.app.call_from_thread(self._populate, rows)
+
+    def _populate(self, rows: list[tuple[str, str]]) -> None:
+        try:
+            content = self.query_one("#content")
+        except Exception:
+            return  # screen was closed before loading finished
+        content.remove_children()
+        content.mount(
+            *[Static(f"[b]{label:<12}[/b]  {value}", classes="row") for label, value in rows]
+        )
 
 
 class SettingsScreen(Screen):
-    """Change the highlight color and display size. Enter cycles a value."""
+    """Preferences — highlight color and display size. Enter cycles a value."""
 
     BINDINGS = [Binding("escape,backspace,q", "app.pop_screen", "Back")]
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
-        with Middle():
-            with Center():
-                with Vertical(id="menu-frame"):
-                    with Vertical(id="menu-box"):
-                        yield Static("Settings", id="brand")
-                        yield Static("Enter to change · Esc to go back", id="subtitle")
-                        yield ListView(
-                            ListItem(Label(self._highlight_label()), id="set-highlight"),
-                            ListItem(Label(self._size_label()), id="set-size"),
-                            id="menu",
-                        )
+        yield from _window(
+            Static("Preferences", id="brand"),
+            Static("Enter to change · Esc to go back", id="subtitle"),
+            ListView(
+                ListItem(Label(self._highlight_label()), id="set-highlight"),
+                ListItem(Label(self._size_label()), id="set-size"),
+                id="menu",
+            ),
+        )
         yield Footer()
 
     def _highlight_label(self) -> str:
@@ -139,26 +186,21 @@ class SettingsScreen(Screen):
 
 
 class MainMenu(Screen):
-    """The top-level menu, centered like an installer's welcome screen."""
+    """The top-level menu."""
 
     BINDINGS = [Binding("q", "app.quit", "Quit")]
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         items = [
-            ListItem(Label(f"{title}   —   {desc}"), id=f"item-{i}")
-            for i, (title, desc, _fn) in enumerate(MENU)
+            ListItem(Label(title), id=f"item-{i}") for i, (title, _fn) in enumerate(MENU)
         ]
-        items.append(
-            ListItem(Label("Settings   —   Highlight color and display size"), id="item-settings")
+        items.append(ListItem(Label("Preferences"), id="item-settings"))
+        yield from _window(
+            Static(APP_NAME, id="brand"),
+            Static("Ubuntu Server Control", id="subtitle"),
+            ListView(*items, id="menu"),
         )
-        with Middle():
-            with Center():
-                with Vertical(id="menu-frame"):
-                    with Vertical(id="menu-box"):
-                        yield Static(APP_NAME, id="brand")
-                        yield Static("Ubuntu Server Control", id="subtitle")
-                        yield ListView(*items, id="menu")
         yield Footer()
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -166,9 +208,8 @@ class MainMenu(Screen):
         if item_id == "item-settings":
             self.app.push_screen(SettingsScreen())
             return
-        index = int(item_id.split("-")[1])
-        title, _desc, fn = MENU[index]
-        self.app.push_screen(CategoryScreen(title, fn()))
+        title, fn = MENU[int(item_id.split("-")[1])]
+        self.app.push_screen(CategoryScreen(title, fn))
 
 
 class ServctlApp(App):
@@ -207,20 +248,16 @@ def main() -> None:
 
 
 def _selftest() -> None:
-    """Open every screen headlessly (no terminal needed) and report.
-
-    On the server this also exercises the real hardware reads and a live
-    settings change, so a clean pass means nothing choked on real data.
-    """
+    """Open every screen headlessly (no terminal needed) and report."""
     import asyncio
 
     async def run() -> None:
         app = ServctlApp()
         async with app.run_test() as pilot:
             await pilot.pause()
-            for title, _desc, fn in MENU:
-                app.push_screen(CategoryScreen(title, fn()))
-                await pilot.pause()
+            for title, fn in MENU:
+                app.push_screen(CategoryScreen(title, fn))
+                await asyncio.sleep(0.7)   # let the loader/spinner finish
                 app.pop_screen()
                 await pilot.pause()
             app.push_screen(SettingsScreen())
@@ -228,14 +265,11 @@ def _selftest() -> None:
             app.user_settings["highlight"] = settings.cycle(
                 list(settings.HIGHLIGHTS), app.user_settings["highlight"]
             )
-            app.user_settings["size"] = settings.cycle(
-                list(settings.SIZES), app.user_settings["size"]
-            )
-            app.refresh_css()  # apply without writing to disk during a test
+            app.refresh_css()
             await pilot.pause()
 
     asyncio.run(run())
-    print(f"selftest OK — LIVE={data.LIVE}, {len(MENU)} categories + settings screen")
+    print(f"selftest OK — LIVE={data.LIVE}, {len(MENU)} categories + preferences")
 
 
 if __name__ == "__main__":

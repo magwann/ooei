@@ -1,19 +1,18 @@
 """Data layer for servctl.
 
-Every function returns a list of (label, value) rows — one row per line on the
-detail screen. On Linux it reads the *real* hardware (via /proc and the standard
-tools); anywhere else (developing on a Mac) it returns clearly-labelled sample
-data so the UI still runs. `LIVE` tells the UI which one it's showing.
+Every function returns a list of (label, value) rows — one row per line on a
+detail screen. `value` may contain Rich markup (the usage bars use it). On Linux
+it reads the real hardware; anywhere else (developing on a Mac) it returns
+clearly-labelled sample data so the UI still runs. `LIVE` says which one.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import platform
-import shutil
 import socket
 import subprocess
+import time
 
 # True when we're on the server (Linux) and can read real hardware.
 LIVE = platform.system() == "Linux"
@@ -38,21 +37,53 @@ def _read(path: str) -> str | None:
 
 
 # --------------------------------------------------------------------------- #
-# System overview  —  hostname, OS, CPU, memory, uptime, load
+# Usage bars  —  a filled "█" bar that shades green -> orange -> red as it fills
+# --------------------------------------------------------------------------- #
+
+def _bar(fraction: float, width: int = 18) -> str:
+    fraction = max(0.0, min(1.0, fraction))
+    filled = round(fraction * width)
+    pct = round(fraction * 100)
+    if fraction >= 0.90:
+        color = "#f85149"      # red — nearly full
+    elif fraction >= 0.70:
+        color = "#e3742f"      # orange — getting there
+    else:
+        color = "#2ea043"      # green — healthy
+    return f"[{color}]{'█' * filled}[/][#d0d0d0]{'█' * (width - filled)}[/]  {pct:>3}%"
+
+
+def _human(num_bytes: float) -> str:
+    """Bytes -> short human string like 92G, 512M."""
+    num = float(num_bytes)
+    for unit in ("B", "K", "M", "G", "T"):
+        if num < 1024 or unit == "T":
+            return f"{num:.0f}{unit}" if unit in ("B", "K") else f"{num:.1f}{unit}"
+        num /= 1024
+    return f"{num:.1f}T"
+
+
+# --------------------------------------------------------------------------- #
+# System Info  —  hostname, OS, CPU (with usage bar), memory bar, uptime, load
 # --------------------------------------------------------------------------- #
 
 def get_system_overview() -> list[tuple[str, str]]:
     if not LIVE:
         return _SAMPLE_SYSTEM
-    return [
+    rows = [
         ("Hostname", socket.gethostname()),
         ("OS", _os_pretty_name()),
         ("Kernel", platform.release()),
-        ("CPU", _cpu_info()),
-        ("Memory", _mem_info()),
-        ("Uptime", _uptime()),
-        ("Load avg", _loadavg()),
+        ("CPU", _cpu_model()),
     ]
+    cpu = _cpu_usage()
+    if cpu is not None:
+        rows.append(("CPU usage", _bar(cpu)))
+    frac, detail = _mem()
+    rows.append(("Memory", f"{_bar(frac)}  {detail}"))
+    rows.append(("Uptime", _uptime()))
+    rows.append(("Load avg", _loadavg()))
+    return rows
 
 
 def _os_pretty_name() -> str:
@@ -62,7 +93,7 @@ def _os_pretty_name() -> str:
     return platform.platform()
 
 
-def _cpu_info() -> str:
+def _cpu_model() -> str:
     model, cores = "?", 0
     for line in (_read("/proc/cpuinfo") or "").splitlines():
         if line.startswith("model name"):
@@ -72,7 +103,25 @@ def _cpu_info() -> str:
     return f"{model}  ({cores} cores)" if cores else model
 
 
-def _mem_info() -> str:
+def _cpu_usage() -> float | None:
+    """Busy fraction over a short sample of /proc/stat (adds ~0.3s — that's the
+    delay the loading spinner covers)."""
+    def sample() -> tuple[int, int]:
+        fields = [int(x) for x in (_read("/proc/stat") or "").splitlines()[0].split()[1:]]
+        idle = fields[3] + (fields[4] if len(fields) > 4 else 0)  # idle + iowait
+        return idle, sum(fields)
+
+    try:
+        idle1, total1 = sample()
+        time.sleep(0.3)
+        idle2, total2 = sample()
+    except (IndexError, ValueError):
+        return None
+    dtotal = total2 - total1
+    return 1 - (idle2 - idle1) / dtotal if dtotal > 0 else None
+
+
+def _mem() -> tuple[float, str]:
     vals: dict[str, int] = {}
     for line in (_read("/proc/meminfo") or "").splitlines():
         key, _, rest = line.partition(":")
@@ -83,7 +132,8 @@ def _mem_info() -> str:
     total = vals.get("MemTotal", 0)
     used = total - vals.get("MemAvailable", 0)
     gib = lambda kib: kib / 1024 / 1024
-    return f"{gib(used):.1f} GiB / {gib(total):.1f} GiB used"
+    frac = used / total if total else 0.0
+    return frac, f"{gib(used):.1f}/{gib(total):.1f} GiB"
 
 
 def _uptime() -> str:
@@ -92,7 +142,7 @@ def _uptime() -> str:
     except (ValueError, IndexError):
         return "?"
     days, rem = divmod(secs, 86400)
-    hours, mins = divmod(rem, 3600)[0], (rem % 3600) // 60
+    hours, mins = rem // 3600, (rem % 3600) // 60
     return f"{days} days, {hours:02d}:{mins:02d}" if days else f"{hours:02d}:{mins:02d}"
 
 
@@ -102,47 +152,42 @@ def _loadavg() -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Storage & drives  —  lsblk (disks, partitions, USB drives, mounts)
+# Storage  —  one usage bar per real (non-pseudo) filesystem
 # --------------------------------------------------------------------------- #
 
 def get_storage() -> list[tuple[str, str]]:
     if not LIVE:
         return _SAMPLE_STORAGE
-    out = _run(["lsblk", "-J", "-o", "NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL"])
+    out = _run(
+        ["df", "-B1", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs",
+         "-x", "overlay", "-x", "efivarfs"]
+    )
     if not out:
         return _SAMPLE_STORAGE
-    try:
-        tree = json.loads(out)
-    except json.JSONDecodeError:
-        return _SAMPLE_STORAGE
     rows: list[tuple[str, str]] = []
-    for dev in tree.get("blockdevices", []):
-        _add_block(dev, rows, depth=0)
+    for line in out.splitlines()[1:]:            # skip the header row
+        parts = line.split()
+        if len(parts) < 6:
+            continue
+        try:
+            size, used = int(parts[1]), int(parts[2])
+        except ValueError:
+            continue
+        if size <= 0:
+            continue
+        mount = parts[5]
+        rows.append((mount, f"{_bar(used / size)}  {_human(used)}/{_human(size)}"))
     return rows or _SAMPLE_STORAGE
 
 
-def _add_block(dev: dict, rows: list, depth: int) -> None:
-    name = ("  " * depth) + dev.get("name", "?")
-    usb = "  (USB)" if (dev.get("tran") or "") == "usb" else ""
-    model = (dev.get("model") or "").strip()
-    mount = dev.get("mountpoint") or ""
-    parts = [dev.get("size", ""), (dev.get("type", "") + usb)]
-    if model:
-        parts.append(model)
-    if mount:
-        parts.append("-> " + mount)
-    rows.append((name, "  ".join(p for p in parts if p)))
-    for child in dev.get("children", []):
-        _add_block(child, rows, depth + 1)
-
-
 # --------------------------------------------------------------------------- #
-# Network  —  ip addr (interfaces, IPs, wireless card)
+# Network  —  interfaces, IPs, wireless card
 # --------------------------------------------------------------------------- #
 
 def get_network() -> list[tuple[str, str]]:
     if not LIVE:
         return _SAMPLE_NETWORK
+    import json
     out = _run(["ip", "-j", "addr"])
     if not out:
         return _SAMPLE_NETWORK
@@ -166,58 +211,27 @@ def get_network() -> list[tuple[str, str]]:
 
 
 # --------------------------------------------------------------------------- #
-# USB & peripherals  —  lsusb + lspci
-# --------------------------------------------------------------------------- #
-
-def get_usb() -> list[tuple[str, str]]:
-    if not LIVE:
-        return _SAMPLE_USB
-    rows: list[tuple[str, str]] = []
-    if shutil.which("lsusb"):
-        for line in (_run(["lsusb"]) or "").splitlines():
-            desc = line.split(": ", 1)[-1]           # after "Bus.. Device..:"
-            bits = desc.split(None, 2)                # drop "ID xxxx:xxxx"
-            rows.append(("USB", bits[2] if len(bits) >= 3 else desc))
-    else:
-        rows.append(("USB", "lsusb not found  ->  sudo apt install usbutils"))
-    if shutil.which("lspci"):
-        for line in (_run(["lspci"]) or "").splitlines():
-            rows.append(("PCI", line.split(" ", 1)[-1]))  # after the slot id
-    else:
-        rows.append(("PCI", "lspci not found  ->  sudo apt install pciutils"))
-    return rows or _SAMPLE_USB
-
-
-# --------------------------------------------------------------------------- #
 # Sample data (used only when NOT on Linux, so the UI works while developing)
 # --------------------------------------------------------------------------- #
 
 _SAMPLE_SYSTEM = [
     ("Hostname", "frankenserver"),
-    ("OS", "Ubuntu 24.04.1 LTS"),
-    ("Kernel", "6.8.0-45-generic"),
-    ("CPU", "Intel Core i5-5250U  (4 cores)"),
-    ("Memory", "3.2 GiB / 8.0 GiB used"),
-    ("Uptime", "4 days, 11:23"),
-    ("Load avg", "0.08  0.03  0.01"),
+    ("OS", "Ubuntu 26.04 LTS"),
+    ("Kernel", "7.0.0-14-generic"),
+    ("CPU", "Intel Core i5-5257U  (4 cores)"),
+    ("CPU usage", _bar(0.12)),
+    ("Memory", f"{_bar(0.62)}  4.9/8.0 GiB"),
+    ("Uptime", "1 days, 03:42"),
+    ("Load avg", "0.07  0.06  0.01"),
 ]
 
 _SAMPLE_STORAGE = [
-    ("sda", "465.8G  disk  Samsung 850 EVO"),
-    ("  sda1", "512M  part  -> /boot/efi"),
-    ("  sda2", "465.3G  part  -> /"),
-    ("sdb", "28.9G  disk  (USB)  SanDisk Cruzer  -> /media/usb"),
+    ("/", f"{_bar(0.40)}  92G/230G"),
+    ("/boot", f"{_bar(0.28)}  560M/2G"),
+    ("/boot/efi", f"{_bar(0.05)}  50M/1G"),
 ]
 
 _SAMPLE_NETWORK = [
-    ("eth0", "up    192.168.4.28/24"),
-    ("wlan0", "down  (no IPv4)  Wi-Fi"),
     ("lo", "up    127.0.0.1/8"),
-]
-
-_SAMPLE_USB = [
-    ("USB", "SanDisk Cruzer Blade 32GB"),
-    ("USB", "Logitech Unifying Receiver"),
-    ("PCI", "Network controller: Broadcom BCM4360 Wi-Fi"),
-    ("PCI", "VGA compatible controller: Intel HD Graphics 6000"),
+    ("wlp3s0", "up    192.168.4.28/22  Wi-Fi"),
 ]

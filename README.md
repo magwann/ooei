@@ -11,9 +11,13 @@ organized menus.
 ## Menu
 
 - **System Info** — hostname, OS, kernel, CPU (with usage bar), memory bar, uptime, load
-- **Storage** — a usage bar per filesystem
+- **Storage** — Disk Usage (a usage bar per filesystem) and a **File Browser**
+  (navigate the disk, preview text files, and see colored image previews)
 - **Network** — interfaces, IP addresses, the wireless card
 - **Preferences** — highlight color and display size (saved between runs)
+
+Image previews in the file browser use [`chafa`](https://hpjansson.org/chafa/) if
+it's installed (`sudo apt install chafa`); without it, images show their metadata.
 
 ## Run it
 
