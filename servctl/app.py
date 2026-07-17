@@ -19,12 +19,13 @@ from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
 from servctl import data, settings
 from servctl.filebrowser import FileBrowserScreen
+from servctl.terminal import TerminalScreen
 
 # The display name shown in the UI. Change this one line to rename the app.
 APP_NAME = "servctl"
 
 # Top-level menu, in order.
-MENU_ITEMS = ["System Info", "Storage", "Network", "Preferences"]
+MENU_ITEMS = ["System Info", "Storage", "Network", "Terminal", "Preferences"]
 
 # Loading spinner frames — loops until data is ready.
 SPINNER_FRAMES = ["[.  ]", "[ - ]", "[  .]", "[ - ]"]
@@ -76,6 +77,11 @@ ListView > ListItem.-highlight {
 #viewer { height: 1fr; background: #000000; color: #ffffff; padding: 0 1; }
 #viewer-body { width: auto; }
 #board { color: #ffffff; }
+
+/* terminal (command runner) */
+#term-scroll { height: 1fr; background: #000000; color: #ffffff; padding: 0 1; }
+#term-output { width: auto; }
+#cmd { background: #000000; color: #ffffff; border: round #555555; margin: 0 1 1 1; }
 """
 
 
@@ -243,6 +249,8 @@ class MainMenu(Screen):
             app.push_screen(StorageMenu())
         elif title == "Network":
             app.push_screen(CategoryScreen("Network", data.get_network))
+        elif title == "Terminal":
+            app.push_screen(TerminalScreen())
         elif title == "Preferences":
             app.push_screen(SettingsScreen())
 
@@ -316,6 +324,16 @@ def _selftest() -> None:
             app.pop_screen()  # leave game
             await pilot.pause()
             app.pop_screen()  # leave browser
+            await pilot.pause()
+            term = TerminalScreen()
+            app.push_screen(term)
+            await pilot.pause()
+            term.query_one("#cmd").value = "echo servctl_terminal_ok"
+            await pilot.press("enter")
+            await pilot.pause()
+            await asyncio.sleep(0.4)
+            assert any("servctl_terminal_ok" in (out or "") for _, out in term.history), "terminal did not run"
+            app.pop_screen()
             await pilot.pause()
             app.push_screen(SettingsScreen())
             await pilot.pause()

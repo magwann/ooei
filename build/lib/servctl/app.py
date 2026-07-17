@@ -175,7 +175,7 @@ class StorageMenu(Screen):
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         if event.item.id == "s-usage":
-            self.app.push_screen(CategoryScreen("Storage", data.get_storage))
+            self.app.push_screen(CategoryScreen("Disk Usage", data.get_usage))
         elif event.item.id == "s-files":
             self.app.push_screen(FileBrowserScreen())
 
@@ -289,7 +289,7 @@ def _selftest() -> None:
     categories = [
         ("System Info", data.get_system_overview),
         ("Network", data.get_network),
-        ("Storage", data.get_storage),
+        ("Disk Usage", data.get_usage),
     ]
 
     async def run() -> None:
