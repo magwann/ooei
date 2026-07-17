@@ -187,6 +187,49 @@ def _filesystems() -> list[tuple[str, str]]:
 
 
 # --------------------------------------------------------------------------- #
+# Battery  —  read from /sys/class/power_supply (None if the machine has none)
+# --------------------------------------------------------------------------- #
+
+def get_battery() -> tuple[int, str] | None:
+    """Return (percent, status) for the first battery, or None if there isn't one."""
+    if not LIVE:
+        return (87, "Discharging")  # sample so the Power screen shows a battery in dev
+    base = "/sys/class/power_supply"
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    for name in names:
+        folder = os.path.join(base, name)
+        kind = _read(os.path.join(folder, "type"))
+        if not kind or kind.strip() != "Battery":
+            continue
+        cap = _read(os.path.join(folder, "capacity"))
+        if not cap:
+            continue
+        try:
+            pct = max(0, min(100, int(cap.strip())))
+        except ValueError:
+            continue
+        status = _read(os.path.join(folder, "status"))
+        return pct, (status.strip() if status else "Unknown")
+    return None
+
+
+def battery_bar(pct: int) -> str:
+    """Like _bar, but colored for a battery: green when full, red when low."""
+    frac = max(0.0, min(1.0, pct / 100))
+    filled = round(frac * 18)
+    if frac <= 0.15:
+        color = "#f85149"
+    elif frac <= 0.40:
+        color = "#e3742f"
+    else:
+        color = "#2ea043"
+    return f"[{color}]{'█' * filled}[/][#d0d0d0]{'█' * (18 - filled)}[/]  {pct}%"
+
+
+# --------------------------------------------------------------------------- #
 # Network  —  interfaces, IPs, wireless card
 # --------------------------------------------------------------------------- #
 

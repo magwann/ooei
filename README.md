@@ -1,8 +1,10 @@
-# servctl
+# ooei tui
 
 A menu-driven TUI (terminal user interface) for managing a headless Ubuntu
 server — styled after a system installer (black desktop, white windows).
 Built with [Textual](https://textual.textualize.io/).
+
+(The display name is **ooei tui**; the Python package / repo is still `servctl`.)
 
 The goal: make the things that are hard to see on a no-GUI server — storage, the
 wireless card, system health — visible and navigable through nice, extremely
@@ -10,10 +12,13 @@ organized menus.
 
 ## Menu
 
-- **System Info** — hostname, OS, kernel, CPU (with usage bar), memory bar, uptime, load
-- **Storage** — Disk Usage (a usage bar per filesystem) and a **File Browser**
+- **Dashboard** — quick overview: host, OS, uptime, CPU, memory, root disk, battery, IP
+- **System Info** — hostname, OS, kernel, CPU, uptime, load
+- **Storage** — Disk Usage (CPU/memory/filesystem bars) and a **File Browser**
   (navigate the disk, preview text files, and see colored image previews)
 - **Network** — interfaces, IP addresses, the wireless card
+- **Terminal** — run one-off shell commands and see the output
+- **Power** — battery %, and reboot / shut down (with confirmation)
 - **Preferences** — highlight color and display size (saved between runs)
 
 Image previews in the file browser use [`chafa`](https://hpjansson.org/chafa/) if
