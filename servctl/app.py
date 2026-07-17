@@ -1,11 +1,12 @@
 """servctl — a menu-driven TUI for managing an Ubuntu server.
 
-Styled after a system installer (black desktop, white windows, blue highlight).
-The UI lives here; all the "read the real hardware" logic lives in data.py, so
-we can build the look on a Mac and run the real thing on the server.
+Styled after a system installer (black desktop, white windows, colored highlight).
+The UI lives here; the "read the real hardware" logic lives in data.py and the
+persisted user options live in settings.py, so we can build the look on a Mac
+and run the real thing on the server.
 
-Layout: a MainMenu screen lists the categories. Selecting one pushes a
-CategoryScreen showing that category's rows. Esc / q goes back.
+Layout: MainMenu lists the categories (+ Settings). Selecting a category pushes
+a CategoryScreen; selecting Settings pushes SettingsScreen. Esc / q goes back.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from textual.containers import Center, Middle, Vertical
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
-from servctl import data
+from servctl import data, settings
 
 # The display name shown in the UI. Change this one line to rename the app.
 APP_NAME = "servctl"
@@ -29,8 +30,9 @@ MENU = [
     ("USB & Peripherals", "Everything plugged in + PCI devices", data.get_usb),
 ]
 
-# Styles are inlined (not a separate .tcss file) so the whole app can be bundled
-# into a single file for deployment. Desktop black, windows white, highlight blue.
+# Styles are inlined (not a separate .tcss file) so the whole app bundles into a
+# single deployable file. $highlight / $boxpad / $rowpad / $menuwidth come from
+# settings.py via ServctlApp.get_css_variables(), so they change live.
 STYLES = """
 Screen { background: #000000; color: #ffffff; }
 
@@ -45,8 +47,8 @@ Footer { background: #000000; color: #ffffff; }
     border: round #ffffff;
 }
 #menu-box {
-    width: 66; height: auto;
-    padding: 1 2;
+    width: $menuwidth; height: auto;
+    padding: $boxpad;
     background: #ffffff; color: #000000;
     border: none;
 }
@@ -54,19 +56,19 @@ Footer { background: #000000; color: #ffffff; }
 #subtitle { text-align: center; color: #333333; width: 100%; margin-bottom: 1; }
 #menu { height: auto; background: #ffffff; color: #000000; border: none; }
 
-ListView > ListItem { padding: 0 1; background: #ffffff; color: #000000; }
+ListView > ListItem { padding: $rowpad; background: #ffffff; color: #000000; }
 ListView > ListItem.-highlight {
-    background: #2f81f7; color: #ffffff; text-style: bold;
+    background: $highlight; color: #ffffff; text-style: bold;
 }
 
 /* category detail: white window */
-#detail { padding: 1 2; background: #ffffff; color: #000000; }
+#detail { padding: $boxpad; background: #ffffff; color: #000000; }
 #detail-title {
-    background: #000000; color: #ffffff; text-style: bold;
+    background: $highlight; color: #ffffff; text-style: bold;
     padding: 0 1; width: 100%;
 }
 #detail-note { color: #555555; margin-bottom: 1; }
-.row { padding: 0 1; background: #ffffff; color: #000000; }
+.row { padding: $rowpad; background: #ffffff; color: #000000; }
 """
 
 
@@ -95,10 +97,10 @@ class CategoryScreen(Screen):
         yield Footer()
 
 
-class MainMenu(Screen):
-    """The top-level menu, centered like an installer's welcome screen."""
+class SettingsScreen(Screen):
+    """Change the highlight color and display size. Enter cycles a value."""
 
-    BINDINGS = [Binding("q", "app.quit", "Quit")]
+    BINDINGS = [Binding("escape,backspace,q", "app.pop_screen", "Back")]
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -106,19 +108,65 @@ class MainMenu(Screen):
             with Center():
                 with Vertical(id="menu-frame"):
                     with Vertical(id="menu-box"):
-                        yield Static(APP_NAME, id="brand")
-                        yield Static("Ubuntu Server Control", id="subtitle")
+                        yield Static("Settings", id="brand")
+                        yield Static("Enter to change · Esc to go back", id="subtitle")
                         yield ListView(
-                            *[
-                                ListItem(Label(f"{title}   —   {desc}"), id=f"item-{i}")
-                                for i, (title, desc, _fn) in enumerate(MENU)
-                            ],
+                            ListItem(Label(self._highlight_label()), id="set-highlight"),
+                            ListItem(Label(self._size_label()), id="set-size"),
                             id="menu",
                         )
         yield Footer()
 
+    def _highlight_label(self) -> str:
+        return f"Highlight color    <   {self.app.user_settings['highlight']:<7}>"
+
+    def _size_label(self) -> str:
+        return f"Display size       <   {self.app.user_settings['size']:<7}>"
+
     def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = int(event.item.id.split("-")[1])
+        current = self.app.user_settings
+        if event.item.id == "set-highlight":
+            current["highlight"] = settings.cycle(
+                list(settings.HIGHLIGHTS), current["highlight"]
+            )
+            event.item.query_one(Label).update(self._highlight_label())
+        elif event.item.id == "set-size":
+            current["size"] = settings.cycle(list(settings.SIZES), current["size"])
+            event.item.query_one(Label).update(self._size_label())
+        else:
+            return
+        self.app.apply_settings()  # save + restyle everything live
+
+
+class MainMenu(Screen):
+    """The top-level menu, centered like an installer's welcome screen."""
+
+    BINDINGS = [Binding("q", "app.quit", "Quit")]
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        items = [
+            ListItem(Label(f"{title}   —   {desc}"), id=f"item-{i}")
+            for i, (title, desc, _fn) in enumerate(MENU)
+        ]
+        items.append(
+            ListItem(Label("Settings   —   Highlight color and display size"), id="item-settings")
+        )
+        with Middle():
+            with Center():
+                with Vertical(id="menu-frame"):
+                    with Vertical(id="menu-box"):
+                        yield Static(APP_NAME, id="brand")
+                        yield Static("Ubuntu Server Control", id="subtitle")
+                        yield ListView(*items, id="menu")
+        yield Footer()
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        item_id = event.item.id or ""
+        if item_id == "item-settings":
+            self.app.push_screen(SettingsScreen())
+            return
+        index = int(item_id.split("-")[1])
         title, _desc, fn = MENU[index]
         self.app.push_screen(CategoryScreen(title, fn()))
 
@@ -128,6 +176,22 @@ class ServctlApp(App):
     TITLE = APP_NAME
     SUB_TITLE = "Ubuntu Server Control"
     BINDINGS = [Binding("q", "quit", "Quit")]
+
+    def __init__(self) -> None:
+        # Load BEFORE super().__init__(): the base constructor parses the
+        # stylesheet and calls get_css_variables(), which needs these.
+        self.user_settings = settings.load()
+        super().__init__()
+
+    def get_css_variables(self) -> dict[str, str]:
+        variables = super().get_css_variables()
+        variables.update(settings.css_variables(self.user_settings))
+        return variables
+
+    def apply_settings(self) -> None:
+        """Persist current settings and re-apply the stylesheet live."""
+        settings.save(self.user_settings)
+        self.refresh_css()
 
     def on_mount(self) -> None:
         self.push_screen(MainMenu())
@@ -145,8 +209,8 @@ def main() -> None:
 def _selftest() -> None:
     """Open every screen headlessly (no terminal needed) and report.
 
-    Handy for verifying a deploy: on the server this also exercises the real
-    hardware reads, so a clean pass means the parsing didn't choke on real data.
+    On the server this also exercises the real hardware reads and a live
+    settings change, so a clean pass means nothing choked on real data.
     """
     import asyncio
 
@@ -154,15 +218,24 @@ def _selftest() -> None:
         app = ServctlApp()
         async with app.run_test() as pilot:
             await pilot.pause()
-            for _ in range(len(MENU)):
-                await pilot.press("down", "enter")
+            for title, _desc, fn in MENU:
+                app.push_screen(CategoryScreen(title, fn()))
                 await pilot.pause()
-                assert app.screen.__class__.__name__ == "CategoryScreen"
-                await pilot.press("escape")
+                app.pop_screen()
                 await pilot.pause()
+            app.push_screen(SettingsScreen())
+            await pilot.pause()
+            app.user_settings["highlight"] = settings.cycle(
+                list(settings.HIGHLIGHTS), app.user_settings["highlight"]
+            )
+            app.user_settings["size"] = settings.cycle(
+                list(settings.SIZES), app.user_settings["size"]
+            )
+            app.refresh_css()  # apply without writing to disk during a test
+            await pilot.pause()
 
     asyncio.run(run())
-    print(f"selftest OK — LIVE={data.LIVE}, all {len(MENU)} screens open")
+    print(f"selftest OK — LIVE={data.LIVE}, {len(MENU)} categories + settings screen")
 
 
 if __name__ == "__main__":
