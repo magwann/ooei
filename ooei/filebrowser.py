@@ -1,4 +1,4 @@
-"""File browser screen for ooei_tui.
+"""File browser screen for ooei.
 
 Two panes: a directory listing (with type badges) on the left, a live preview on
 the right. Folders show their contents, text files show their text, images render
@@ -28,7 +28,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
-from ooei_tui.game import SnakeGame
+from ooei.game import SnakeGame
 
 _MAX_ENTRIES = 300
 _MAGIC = "xyzzy"
@@ -251,6 +251,8 @@ class FileBrowserScreen(Screen):
         except (PermissionError, OSError):
             children = []
             self.query_one("#preview-body", Static).update("(cannot read this folder)")
+        if self.app.user_settings.get("hidden") != "show":
+            children = [c for c in children if not c.name.startswith(".")]
         for i, child in enumerate(children[:_MAX_ENTRIES], start=1):
             listing.append(ListItem(Label(_entry_label(child, _safe_is_dir(child))), id=f"e{i}"))
             self.entries.append(child)

@@ -1,4 +1,4 @@
-"""A little command-runner terminal for ooei_tui.
+"""A little command-runner terminal for ooei.
 
 Type a command, press Enter, see its output. It runs one-off (non-interactive)
 commands via the shell in a background thread, tracks the working directory so
@@ -35,7 +35,7 @@ class TerminalScreen(Screen):
         super().__init__()
         self.cwd = os.path.expanduser("~")
         self.history: list[list] = [[
-            "ooei_tui terminal",
+            "ooei terminal",
             "Runs one-off commands (no interactive apps like top/vim).\n"
             "Type 'clear' to clear, 'exit' or Esc to leave.\n",
         ]]

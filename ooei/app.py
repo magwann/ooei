@@ -1,4 +1,4 @@
-"""ooei_tui — a menu-driven TUI for managing an Ubuntu server.
+"""ooei — a menu-driven TUI for managing an Ubuntu server.
 
 Styled after a system installer: a black desktop with a centered white window in
 a separated white frame. The UI lives here; hardware reads live in data.py, the
@@ -20,12 +20,12 @@ from textual.containers import Center, Middle, Vertical
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
-from ooei_tui import data, settings
-from ooei_tui.filebrowser import FileBrowserScreen
-from ooei_tui.terminal import TerminalScreen
+from ooei import data, settings
+from ooei.filebrowser import FileBrowserScreen
+from ooei.terminal import TerminalScreen
 
 # The display name shown in the UI. Change this one line to rename the app.
-APP_NAME = "ooei tui"
+APP_NAME = "ooei"
 
 # This machine's hostname — shown in the header and on the main menu.
 HOSTNAME = socket.gethostname()
@@ -38,21 +38,37 @@ MENU_ITEMS = [
 # Loading spinner frames — loops until data is ready.
 SPINNER_FRAMES = ["[.  ]", "[ - ]", "[  .]", "[ - ]"]
 
+# Preferences rows: (settings key, display label, list of options to cycle).
+PREF_DEFS = [
+    ("highlight", "Highlight color", list(settings.HIGHLIGHTS)),
+    ("size", "Display size", list(settings.SIZES)),
+    ("frame", "Frame style", settings.FRAMES),
+    ("language", "Language", settings.LANGUAGES),
+    ("clock", "Clock", settings.CLOCKS),
+    ("hidden", "Hidden files", settings.HIDDEN),
+]
+
+
+def _tr(app, text: str) -> str:
+    """Translate `text` into the app's current language."""
+    return settings.tr(text, app.user_settings["language"])
+
 # Styles are inlined (not a separate .tcss file) so the whole app bundles into a
 # single deployable file. $highlight / $boxpad / $rowpad / $menuwidth come from
-# settings.py via OoeiTuiApp.get_css_variables(), so they change live.
+# settings.py via OoeiApp.get_css_variables(), so they change live.
 STYLES = """
 Screen { background: #000000; color: #ffffff; align: center middle; }
 
 Header { background: #000000; color: #ffffff; text-style: bold; }
 Footer { background: #000000; color: #ffffff; }
+HeaderClock { display: $clock; }
 
 /* the shared window: a white box inside a separated white frame */
 #menu-frame {
     width: auto; height: auto;
     padding: 1 2;
     background: #000000;
-    border: round #ffffff;
+    border: $framestyle;
 }
 #menu-box {
     width: $menuwidth; height: auto;
@@ -136,7 +152,7 @@ class CategoryScreen(Screen):
             else "sample data — real hardware shows when run on the server"
         )
         yield from _window(
-            Static(self._title, id="brand"),
+            Static(_tr(self.app, self._title), id="brand"),
             Static(note, id="subtitle"),
             Vertical(id="content"),
         )
@@ -179,11 +195,11 @@ class StorageMenu(Screen):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield from _window(
-            Static("Storage", id="brand"),
+            Static(_tr(self.app, "Storage"), id="brand"),
             Static("", id="subtitle"),
             ListView(
-                ListItem(Label("Disk Usage"), id="s-usage"),
-                ListItem(Label("File Browser"), id="s-files"),
+                ListItem(Label(_tr(self.app, "Disk Usage")), id="s-usage"),
+                ListItem(Label(_tr(self.app, "File Browser")), id="s-files"),
                 id="menu",
             ),
         )
@@ -210,11 +226,11 @@ class PowerScreen(Screen):
         else:
             subtitle = "No battery detected"
         yield from _window(
-            Static("Power", id="brand"),
+            Static(_tr(self.app, "Power"), id="brand"),
             Static(subtitle, id="subtitle"),
             ListView(
-                ListItem(Label("Reboot"), id="p-reboot"),
-                ListItem(Label("Shut down"), id="p-shutdown"),
+                ListItem(Label(_tr(self.app, "Reboot")), id="p-reboot"),
+                ListItem(Label(_tr(self.app, "Shut down")), id="p-shutdown"),
                 id="menu",
             ),
         )
@@ -240,11 +256,11 @@ class ConfirmScreen(Screen):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield from _window(
-            Static(f"{self.label}?", id="brand"),
+            Static(f"{_tr(self.app, self.label)}?", id="brand"),
             Static("This affects the server immediately.", id="subtitle"),
             ListView(
-                ListItem(Label("Cancel"), id="c-no"),
-                ListItem(Label(f"Yes, {self.label.lower()}"), id="c-yes"),
+                ListItem(Label(_tr(self.app, "Cancel")), id="c-no"),
+                ListItem(Label(f"{_tr(self.app, 'Yes')}, {_tr(self.app, self.label).lower()}"), id="c-yes"),
                 id="menu",
             ),
         )
@@ -292,8 +308,8 @@ class PowerResultScreen(Screen):
             else:
                 err = (result.stderr or result.stdout).strip()
                 msg = (f"Could not {self.label.lower()}:\n{err}\n\n"
-                       "This usually needs privileges — launch ooei_tui with sudo\n"
-                       "(sudo python3 ~/ooei_tui.pyz) to reboot/shut down.")
+                       "This usually needs privileges — launch ooei with sudo\n"
+                       "(sudo python3 ~/ooei.pyz) to reboot/shut down.")
         except Exception as exc:
             msg = f"Error: {exc}"
         self.app.call_from_thread(self._show, msg)
@@ -306,41 +322,38 @@ class PowerResultScreen(Screen):
 
 
 class SettingsScreen(Screen):
-    """Preferences — highlight color and display size. Enter cycles a value."""
+    """Preferences — cycle each option with Enter."""
 
     BINDINGS = [Binding("escape,backspace,q", "app.pop_screen", "Back")]
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield from _window(
-            Static("Preferences", id="brand"),
+            Static(_tr(self.app, "Preferences"), id="brand"),
             Static("Enter to change · Esc to go back", id="subtitle"),
             ListView(
-                ListItem(Label(self._highlight_label()), id="set-highlight"),
-                ListItem(Label(self._size_label()), id="set-size"),
+                *[
+                    ListItem(Label(self._row_label(i)), id=f"pref-{i}")
+                    for i in range(len(PREF_DEFS))
+                ],
                 id="menu",
             ),
         )
         yield Footer()
 
-    def _highlight_label(self) -> str:
-        return f"Highlight color    <   {self.app.user_settings['highlight']:<7}>"
-
-    def _size_label(self) -> str:
-        return f"Display size       <   {self.app.user_settings['size']:<7}>"
+    def _row_label(self, i: int) -> str:
+        _key, label, _options = PREF_DEFS[i]
+        value = self.app.user_settings[PREF_DEFS[i][0]]
+        return f"{label:<15} <  {value:<9}>"
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
-        current = self.app.user_settings
-        if event.item.id == "set-highlight":
-            current["highlight"] = settings.cycle(
-                list(settings.HIGHLIGHTS), current["highlight"]
-            )
-            event.item.query_one(Label).update(self._highlight_label())
-        elif event.item.id == "set-size":
-            current["size"] = settings.cycle(list(settings.SIZES), current["size"])
-            event.item.query_one(Label).update(self._size_label())
-        else:
+        if not event.item.id or not event.item.id.startswith("pref-"):
             return
+        i = int(event.item.id.split("-")[1])
+        key, _label, options = PREF_DEFS[i]
+        current = self.app.user_settings
+        current[key] = settings.cycle(options, current[key])
+        event.item.query_one(Label).update(self._row_label(i))
         self.app.apply_settings()  # save + restyle everything live
 
 
@@ -351,13 +364,21 @@ class MainMenu(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
-        items = [ListItem(Label(title), id=f"item-{i}") for i, title in enumerate(MENU_ITEMS)]
+        items = [
+            ListItem(Label(_tr(self.app, title)), id=f"item-{i}")
+            for i, title in enumerate(MENU_ITEMS)
+        ]
         yield from _window(
             Static(APP_NAME, id="brand"),
             Static(HOSTNAME, id="subtitle"),
             ListView(*items, id="menu"),
         )
         yield Footer()
+
+    def on_screen_resume(self) -> None:
+        # re-translate the menu (e.g. after changing Language in Preferences)
+        for i, item in enumerate(self.query("#menu > ListItem")):
+            item.query_one(Label).update(_tr(self.app, MENU_ITEMS[i]))
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         title = MENU_ITEMS[int((event.item.id or "item-0").split("-")[1])]
@@ -378,7 +399,7 @@ class MainMenu(Screen):
             app.push_screen(SettingsScreen())
 
 
-class OoeiTuiApp(App):
+class OoeiApp(App):
     CSS = STYLES
     TITLE = APP_NAME
     SUB_TITLE = HOSTNAME
@@ -410,7 +431,7 @@ def main() -> None:
     if "--selftest" in sys.argv:
         _selftest()
         return
-    OoeiTuiApp().run()
+    OoeiApp().run()
 
 
 def _selftest() -> None:
@@ -425,7 +446,7 @@ def _selftest() -> None:
     ]
 
     async def run() -> None:
-        app = OoeiTuiApp()
+        app = OoeiApp()
         async with app.run_test() as pilot:
             await pilot.pause()
             for title, fn in categories:
@@ -452,11 +473,11 @@ def _selftest() -> None:
             term = TerminalScreen()
             app.push_screen(term)
             await pilot.pause()
-            term.query_one("#cmd").value = "echo ooei_tui_terminal_ok"
+            term.query_one("#cmd").value = "echo ooei_terminal_ok"
             await pilot.press("enter")
             await pilot.pause()
             await asyncio.sleep(0.4)
-            assert any("ooei_tui_terminal_ok" in (out or "") for _, out in term.history), "terminal did not run"
+            assert any("ooei_terminal_ok" in (out or "") for _, out in term.history), "terminal did not run"
             app.pop_screen()
             await pilot.pause()
             # Power screens: render only — never actually reboot during a test
@@ -470,14 +491,19 @@ def _selftest() -> None:
             await pilot.pause()
             app.push_screen(SettingsScreen())
             await pilot.pause()
-            app.user_settings["highlight"] = settings.cycle(
-                list(settings.HIGHLIGHTS), app.user_settings["highlight"]
-            )
+            # exercise the new settings live, without persisting to disk
+            app.user_settings["frame"] = "none"
+            app.user_settings["clock"] = "off"
+            app.user_settings["language"] = "español"
             app.refresh_css()
             await pilot.pause()
+            app.pop_screen()  # back to main menu -> on_screen_resume re-translates
+            await pilot.pause()
+            first = app.screen.query("#menu > ListItem")[0].query_one(Label)
+            assert "Panel" in str(first.render()), f"menu did not translate: {first.render()!r}"
 
     asyncio.run(run())
-    print("selftest OK — dashboard + browser + categories + terminal + power + preferences")
+    print("selftest OK — dashboard + browser + categories + terminal + power + preferences + settings")
 
 
 if __name__ == "__main__":

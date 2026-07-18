@@ -17,7 +17,8 @@ organized menus.
 - **Network** — interfaces, IP addresses, the wireless card
 - **Terminal** — run one-off shell commands and see the output
 - **Power** — battery %, and reboot / shut down (with confirmation)
-- **Preferences** — highlight color and display size (saved between runs)
+- **Preferences** — highlight color, display size, frame style, language, clock,
+  and hidden-file visibility (all saved between runs)
 
 Image previews in the file browser use [`chafa`](https://hpjansson.org/chafa/) if
 it's installed (`sudo apt install chafa`); without it, images show their metadata.
@@ -38,14 +39,14 @@ Keys: arrows to move, Enter to open, Esc/q to go back, q to quit.
 ./deploy.sh            # build a single-file bundle, copy to frankenserver, self-test
 ```
 
-Then on the server: `python3 ~/ooei_tui.pyz`.
+Then on the server: `python3 ~/ooei.pyz`.
 
 ## How it's built
 
-- `ooei_tui/app.py` — the UI: screens, menus, navigation, styles (inline so the
+- `ooei/app.py` — the UI: screens, menus, navigation, styles (inline so the
   whole app bundles into one file), and the loading spinner.
-- `ooei_tui/data.py` — the data layer: returns hardware info (real Linux reads,
+- `ooei/data.py` — the data layer: returns hardware info (real Linux reads,
   with sample data as a fallback off-Linux so the UI runs anywhere).
-- `ooei_tui/settings.py` — persisted preferences (highlight color, display size).
+- `ooei/settings.py` — persisted preferences (highlight color, display size).
 
 Develop the look on any machine; run it on the Ubuntu server for real data.

@@ -3,14 +3,14 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ooei_tui"
+name = "ooei"
 version = "0.1.0"
 description = "A menu-driven TUI for managing an Ubuntu server."
 requires-python = ">=3.9"
 dependencies = ["textual>=8.0"]
 
 [project.scripts]
-ooei_tui = "ooei_tui.app:main"
+ooei = "ooei.app:main"
 
 [tool.setuptools.packages.find]
-include = ["ooei_tui*"]
+include = ["ooei*"]

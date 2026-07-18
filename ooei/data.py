@@ -1,4 +1,4 @@
-"""Data layer for ooei_tui.
+"""Data layer for ooei.
 
 Every function returns a list of (label, value) rows — one row per line on a
 detail screen. `value` may contain Rich markup (the usage bars use it). On Linux
