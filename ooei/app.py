@@ -80,6 +80,7 @@ HeaderClock { display: $clock; }
 }
 #brand { text-align: center; text-style: bold; color: #000000; width: 100%; }
 #subtitle { text-align: center; color: #333333; width: 100%; margin-bottom: 1; }
+#stats { width: 100%; color: #000000; padding-bottom: 1; margin-bottom: 1; border-bottom: solid #cccccc; }
 
 #menu { height: auto; background: #ffffff; color: #000000; border: none; }
 ListView > ListItem { padding: $rowpad; background: #ffffff; color: #000000; }
@@ -376,16 +377,38 @@ class MainMenu(Screen):
             for i, title in enumerate(MENU_ITEMS)
         ]
         yield from _window(
-            Static(APP_NAME, id="brand"),
-            Static(HOSTNAME, id="subtitle"),
+            Static(HOSTNAME, id="brand"),      # hostname on top
+            Static(APP_NAME, id="subtitle"),   # ooei underneath
+            Static("loading stats…", id="stats"),
             ListView(*items, id="menu"),
         )
         yield Footer()
 
+    def on_mount(self) -> None:
+        self._load_stats()
+
     def on_screen_resume(self) -> None:
-        # re-translate the menu (e.g. after changing Language in Preferences)
+        # re-translate the menu (after a Language change) and refresh the stats
         for i, item in enumerate(self.query("#menu > ListItem")):
             item.query_one(Label).update(_tr(self.app, MENU_ITEMS[i]))
+        self._load_stats()
+
+    @work(thread=True, exclusive=True)
+    def _load_stats(self) -> None:
+        try:
+            rows = data.get_dashboard()
+        except Exception:
+            rows = []
+        lines = "\n".join(
+            f"[b]{label:<8}[/b] {value}" for label, value in rows if label != "Host"
+        )
+        self.app.call_from_thread(self._set_stats, lines or "(stats unavailable)")
+
+    def _set_stats(self, lines: str) -> None:
+        try:
+            self.query_one("#stats", Static).update(lines)
+        except Exception:
+            pass
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         title = MENU_ITEMS[int((event.item.id or "item-0").split("-")[1])]

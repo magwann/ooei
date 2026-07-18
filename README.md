@@ -1,4 +1,8 @@
-# ooei tui
+# ooei
+
+> ⚠️ **`2.0-beta` branch — in development, may be unstable.** For the stable
+> version use the [v1.0 release](https://github.com/magwann/ooei/releases/tag/v1.0)
+> or the `main` branch.
 
 A menu-driven TUI (terminal user interface) for managing a headless Ubuntu
 server — styled after a system installer (black desktop, white windows).
