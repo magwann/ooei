@@ -65,22 +65,25 @@ Header { background: #000000; color: #ffffff; text-style: bold; }
 Footer { background: #000000; color: #ffffff; }
 HeaderClock { display: $clock; }
 
-/* the shared window: a white box inside a separated white frame */
-#menu-frame {
+/* the shared window: a white box inside a separated white frame (reusable) */
+.win-frame {
     width: auto; height: auto;
     padding: 1 2;
     background: #000000;
     border: $framestyle;
 }
-#menu-box {
+.win-box {
     width: $menuwidth; height: auto;
     padding: $boxpad;
     background: #ffffff; color: #000000;
     border: none;
 }
+#stack { width: auto; height: auto; }
+#stack > .win-frame { margin-bottom: 1; }   /* gap between the two boxes */
 #brand { text-align: center; text-style: bold; color: #000000; width: 100%; }
 #subtitle { text-align: center; color: #333333; width: 100%; margin-bottom: 1; }
-#stats { width: 100%; color: #000000; padding-bottom: 1; margin-bottom: 1; border-bottom: solid #cccccc; }
+#stats-title { text-align: center; text-style: bold; color: #000000; width: 100%; margin-bottom: 1; }
+#stats { width: 100%; color: #000000; }
 
 #menu { height: auto; background: #ffffff; color: #000000; border: none; }
 ListView > ListItem { padding: $rowpad; background: #ffffff; color: #000000; }
@@ -136,8 +139,8 @@ def _window(*children):
     """Yield the shared centered white-window layout wrapping the given children."""
     with Middle():
         with Center():
-            with Vertical(id="menu-frame"):
-                with Vertical(id="menu-box"):
+            with Vertical(classes="win-frame"):
+                with Vertical(classes="win-box"):
                     for child in children:
                         yield child
 
@@ -376,12 +379,20 @@ class MainMenu(Screen):
             ListItem(Label(_tr(self.app, title)), id=f"item-{i}")
             for i, title in enumerate(MENU_ITEMS)
         ]
-        yield from _window(
-            Static(HOSTNAME, id="brand"),      # hostname on top
-            Static(APP_NAME, id="subtitle"),   # ooei underneath
-            Static("loading stats…", id="stats"),
-            ListView(*items, id="menu"),
-        )
+        with Middle():
+            with Center():
+                with Vertical(id="stack"):
+                    # box 1: system stats
+                    with Vertical(classes="win-frame"):
+                        with Vertical(classes="win-box"):
+                            yield Static("System", id="stats-title")
+                            yield Static("loading stats…", id="stats")
+                    # box 2: the menu
+                    with Vertical(classes="win-frame"):
+                        with Vertical(classes="win-box"):
+                            yield Static(HOSTNAME, id="brand")
+                            yield Static(APP_NAME, id="subtitle")
+                            yield ListView(*items, id="menu")
         yield Footer()
 
     def on_mount(self) -> None:
