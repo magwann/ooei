@@ -34,7 +34,7 @@ SIZES = {
 FRAMES = ["round", "heavy", "double", "none"]
 
 # UI languages (see _STRINGS below).
-LANGUAGES = ["english", "español", "français", "deutsch"]
+LANGUAGES = ["english", "español", "français", "deutsch", "日本語"]
 
 # Simple on/off style options.
 CLOCKS = ["on", "off"]
@@ -128,6 +128,13 @@ _STRINGS = {
         "Preferences": "Einstellungen", "Disk Usage": "Speichernutzung",
         "File Browser": "Dateien", "Reboot": "Neustart", "Shut down": "Herunterfahren",
         "Cancel": "Abbrechen", "Yes": "Ja",
+    },
+    "日本語": {
+        "Dashboard": "ダッシュボード", "System Info": "システム情報", "Storage": "ストレージ",
+        "Network": "ネットワーク", "Terminal": "ターミナル", "Power": "電源",
+        "Preferences": "設定", "Disk Usage": "ディスク使用量",
+        "File Browser": "ファイル", "Reboot": "再起動", "Shut down": "シャットダウン",
+        "Cancel": "キャンセル", "Yes": "はい",
     },
 }
 
