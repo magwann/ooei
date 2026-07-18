@@ -4,8 +4,6 @@ A menu-driven TUI (terminal user interface) for managing a headless Ubuntu
 server — styled after a system installer (black desktop, white windows).
 Built with [Textual](https://textual.textualize.io/).
 
-(The display name is **ooei tui**; the Python package / repo is still `servctl`.)
-
 The goal: make the things that are hard to see on a no-GUI server — storage, the
 wireless card, system health — visible and navigable through nice, extremely
 organized menus.
@@ -40,14 +38,14 @@ Keys: arrows to move, Enter to open, Esc/q to go back, q to quit.
 ./deploy.sh            # build a single-file bundle, copy to frankenserver, self-test
 ```
 
-Then on the server: `python3 ~/servctl.pyz`.
+Then on the server: `python3 ~/ooei_tui.pyz`.
 
 ## How it's built
 
-- `servctl/app.py` — the UI: screens, menus, navigation, styles (inline so the
+- `ooei_tui/app.py` — the UI: screens, menus, navigation, styles (inline so the
   whole app bundles into one file), and the loading spinner.
-- `servctl/data.py` — the data layer: returns hardware info (real Linux reads,
+- `ooei_tui/data.py` — the data layer: returns hardware info (real Linux reads,
   with sample data as a fallback off-Linux so the UI runs anywhere).
-- `servctl/settings.py` — persisted preferences (highlight color, display size).
+- `ooei_tui/settings.py` — persisted preferences (highlight color, display size).
 
 Develop the look on any machine; run it on the Ubuntu server for real data.

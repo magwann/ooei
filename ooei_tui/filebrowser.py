@@ -1,4 +1,4 @@
-"""File browser screen for servctl.
+"""File browser screen for ooei_tui.
 
 Two panes: a directory listing (with type badges) on the left, a live preview on
 the right. Folders show their contents, text files show their text, images render
@@ -28,7 +28,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
-from servctl.game import SnakeGame
+from ooei_tui.game import SnakeGame
 
 _MAX_ENTRIES = 300
 _MAGIC = "xyzzy"

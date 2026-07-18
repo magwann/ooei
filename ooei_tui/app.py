@@ -1,4 +1,4 @@
-"""servctl — a menu-driven TUI for managing an Ubuntu server.
+"""ooei_tui — a menu-driven TUI for managing an Ubuntu server.
 
 Styled after a system installer: a black desktop with a centered white window in
 a separated white frame. The UI lives here; hardware reads live in data.py, the
@@ -10,6 +10,8 @@ Storage opens a submenu (Disk Usage / File Browser); Preferences opens settings.
 
 from __future__ import annotations
 
+import socket
+
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
@@ -18,22 +20,27 @@ from textual.containers import Center, Middle, Vertical
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
-from servctl import data, settings
-from servctl.filebrowser import FileBrowserScreen
-from servctl.terminal import TerminalScreen
+from ooei_tui import data, settings
+from ooei_tui.filebrowser import FileBrowserScreen
+from ooei_tui.terminal import TerminalScreen
 
 # The display name shown in the UI. Change this one line to rename the app.
-APP_NAME = "servctl"
+APP_NAME = "ooei tui"
+
+# This machine's hostname — shown in the header and on the main menu.
+HOSTNAME = socket.gethostname()
 
 # Top-level menu, in order.
-MENU_ITEMS = ["System Info", "Storage", "Network", "Terminal", "Power", "Preferences"]
+MENU_ITEMS = [
+    "Dashboard", "System Info", "Storage", "Network", "Terminal", "Power", "Preferences",
+]
 
 # Loading spinner frames — loops until data is ready.
 SPINNER_FRAMES = ["[.  ]", "[ - ]", "[  .]", "[ - ]"]
 
 # Styles are inlined (not a separate .tcss file) so the whole app bundles into a
 # single deployable file. $highlight / $boxpad / $rowpad / $menuwidth come from
-# settings.py via ServctlApp.get_css_variables(), so they change live.
+# settings.py via OoeiTuiApp.get_css_variables(), so they change live.
 STYLES = """
 Screen { background: #000000; color: #ffffff; align: center middle; }
 
@@ -285,8 +292,8 @@ class PowerResultScreen(Screen):
             else:
                 err = (result.stderr or result.stdout).strip()
                 msg = (f"Could not {self.label.lower()}:\n{err}\n\n"
-                       "This usually needs privileges — launch servctl with sudo\n"
-                       "(sudo python3 ~/servctl.pyz) to reboot/shut down.")
+                       "This usually needs privileges — launch ooei_tui with sudo\n"
+                       "(sudo python3 ~/ooei_tui.pyz) to reboot/shut down.")
         except Exception as exc:
             msg = f"Error: {exc}"
         self.app.call_from_thread(self._show, msg)
@@ -347,7 +354,7 @@ class MainMenu(Screen):
         items = [ListItem(Label(title), id=f"item-{i}") for i, title in enumerate(MENU_ITEMS)]
         yield from _window(
             Static(APP_NAME, id="brand"),
-            Static("Ubuntu Server Control", id="subtitle"),
+            Static(HOSTNAME, id="subtitle"),
             ListView(*items, id="menu"),
         )
         yield Footer()
@@ -355,7 +362,9 @@ class MainMenu(Screen):
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         title = MENU_ITEMS[int((event.item.id or "item-0").split("-")[1])]
         app = self.app
-        if title == "System Info":
+        if title == "Dashboard":
+            app.push_screen(CategoryScreen("Dashboard", data.get_dashboard))
+        elif title == "System Info":
             app.push_screen(CategoryScreen("System Info", data.get_system_overview))
         elif title == "Storage":
             app.push_screen(StorageMenu())
@@ -369,10 +378,10 @@ class MainMenu(Screen):
             app.push_screen(SettingsScreen())
 
 
-class ServctlApp(App):
+class OoeiTuiApp(App):
     CSS = STYLES
     TITLE = APP_NAME
-    SUB_TITLE = "Ubuntu Server Control"
+    SUB_TITLE = HOSTNAME
     BINDINGS = [Binding("q", "quit", "Quit")]
 
     def __init__(self) -> None:
@@ -401,7 +410,7 @@ def main() -> None:
     if "--selftest" in sys.argv:
         _selftest()
         return
-    ServctlApp().run()
+    OoeiTuiApp().run()
 
 
 def _selftest() -> None:
@@ -409,13 +418,14 @@ def _selftest() -> None:
     import asyncio
 
     categories = [
+        ("Dashboard", data.get_dashboard),
         ("System Info", data.get_system_overview),
         ("Network", data.get_network),
         ("Disk Usage", data.get_usage),
     ]
 
     async def run() -> None:
-        app = ServctlApp()
+        app = OoeiTuiApp()
         async with app.run_test() as pilot:
             await pilot.pause()
             for title, fn in categories:
@@ -442,11 +452,11 @@ def _selftest() -> None:
             term = TerminalScreen()
             app.push_screen(term)
             await pilot.pause()
-            term.query_one("#cmd").value = "echo servctl_terminal_ok"
+            term.query_one("#cmd").value = "echo ooei_tui_terminal_ok"
             await pilot.press("enter")
             await pilot.pause()
             await asyncio.sleep(0.4)
-            assert any("servctl_terminal_ok" in (out or "") for _, out in term.history), "terminal did not run"
+            assert any("ooei_tui_terminal_ok" in (out or "") for _, out in term.history), "terminal did not run"
             app.pop_screen()
             await pilot.pause()
             # Power screens: render only — never actually reboot during a test
@@ -467,7 +477,7 @@ def _selftest() -> None:
             await pilot.pause()
 
     asyncio.run(run())
-    print("selftest OK — file browser + 3 categories + storage submenu + preferences")
+    print("selftest OK — dashboard + browser + categories + terminal + power + preferences")
 
 
 if __name__ == "__main__":

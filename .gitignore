@@ -15,3 +15,6 @@ secrets*
 # build output
 dist/
 *.pyz
+
+build/
+*.egg-info/

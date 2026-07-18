@@ -1,7 +1,7 @@
-"""Persistent user settings for servctl.
+"""Persistent user settings for ooei_tui.
 
 Two knobs for now — highlight color and display size — saved as JSON at
-~/.config/servctl/settings.json so choices survive restarts. Everything is
+~/.config/ooei_tui/settings.json so choices survive restarts. Everything is
 validated on load, so a hand-edited or corrupt file falls back to defaults
 instead of crashing.
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 
-_CONFIG_DIR = os.path.expanduser("~/.config/servctl")
+_CONFIG_DIR = os.path.expanduser("~/.config/ooei_tui")
 _CONFIG_PATH = os.path.join(_CONFIG_DIR, "settings.json")
 
 # Highlight presets — name -> hex. Order here is the cycle order (Enter advances).

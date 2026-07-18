@@ -1,2 +1,0 @@
-[console_scripts]
-servctl = servctl.app:main

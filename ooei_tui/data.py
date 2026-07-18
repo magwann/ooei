@@ -1,4 +1,4 @@
-"""Data layer for servctl.
+"""Data layer for ooei_tui.
 
 Every function returns a list of (label, value) rows — one row per line on a
 detail screen. `value` may contain Rich markup (the usage bars use it). On Linux
@@ -187,6 +187,66 @@ def _filesystems() -> list[tuple[str, str]]:
 
 
 # --------------------------------------------------------------------------- #
+# Dashboard  —  a compact overview pulling from everything else
+# --------------------------------------------------------------------------- #
+
+def get_dashboard() -> list[tuple[str, str]]:
+    if not LIVE:
+        return _SAMPLE_DASHBOARD
+    rows = [
+        ("Host", socket.gethostname()),
+        ("OS", _os_pretty_name()),
+        ("Uptime", _uptime()),
+    ]
+    cpu = _cpu_usage()
+    if cpu is not None:
+        rows.append(("CPU", _bar(cpu)))
+    frac, detail = _mem()
+    rows.append(("Memory", f"{_bar(frac)}  {detail}"))
+    root = _root_usage()
+    if root:
+        rows.append(("Disk /", root))
+    battery = get_battery()
+    if battery is not None:
+        pct, status = battery
+        rows.append(("Battery", f"{battery_bar(pct)}  {status}"))
+    ip = _primary_ip()
+    if ip:
+        rows.append(("IP", ip))
+    return rows
+
+
+def _root_usage() -> str | None:
+    try:
+        stat = os.statvfs("/")
+    except OSError:
+        return None
+    total = stat.f_blocks * stat.f_frsize
+    used = total - stat.f_bfree * stat.f_frsize
+    if total <= 0:
+        return None
+    return f"{_bar(used / total)}  {_human(used)}/{_human(total)}"
+
+
+def _primary_ip() -> str | None:
+    import json
+    out = _run(["ip", "-j", "addr"])
+    if not out:
+        return None
+    try:
+        ifaces = json.loads(out)
+    except json.JSONDecodeError:
+        return None
+    for iface in ifaces:
+        if iface.get("ifname") == "lo":
+            continue
+        for addr in iface.get("addr_info", []):
+            if addr.get("family") == "inet":
+                return f"{addr['local']}  ({iface.get('ifname')})"
+    return None
+
+
+# --------------------------------------------------------------------------- #
 # Battery  —  read from /sys/class/power_supply (None if the machine has none)
 # --------------------------------------------------------------------------- #
 
@@ -278,6 +338,17 @@ _SAMPLE_USAGE = [
     ("/", f"{_bar(0.40)}  92G/230G"),
     ("/boot", f"{_bar(0.28)}  560M/2G"),
     ("/boot/efi", f"{_bar(0.05)}  50M/1G"),
+]
+
+_SAMPLE_DASHBOARD = [
+    ("Host", "frankenserver"),
+    ("OS", "Ubuntu 26.04 LTS"),
+    ("Uptime", "1 days, 03:42"),
+    ("CPU", _bar(0.12)),
+    ("Memory", f"{_bar(0.62)}  4.9/8.0 GiB"),
+    ("Disk /", f"{_bar(0.40)}  92G/230G"),
+    ("Battery", f"{battery_bar(87)}  Discharging"),
+    ("IP", "192.168.4.28  (wlp3s0)"),
 ]
 
 _SAMPLE_NETWORK = [
