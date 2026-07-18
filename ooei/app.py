@@ -20,6 +20,7 @@ from textual.containers import Center, Middle, Vertical
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
+from ooei import __version__ as VERSION
 from ooei import data, settings
 from ooei.filebrowser import FileBrowserScreen
 from ooei.terminal import TerminalScreen
@@ -407,7 +408,7 @@ class MainMenu(Screen):
 
 class OoeiApp(App):
     CSS = STYLES
-    TITLE = APP_NAME
+    TITLE = f"{APP_NAME} {VERSION}"
     SUB_TITLE = HOSTNAME
     BINDINGS = [Binding("q", "quit", "Quit")]
 
