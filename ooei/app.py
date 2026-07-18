@@ -46,6 +46,7 @@ PREF_DEFS = [
     ("language", "Language", settings.LANGUAGES),
     ("clock", "Clock", settings.CLOCKS),
     ("hidden", "Hidden files", settings.HIDDEN),
+    ("layout", "File layout", settings.LAYOUTS),
 ]
 
 
@@ -90,10 +91,15 @@ ListView > ListItem.-highlight {
 #spinner { width: 100%; text-align: center; color: #000000; padding: 1 0; }
 .row { padding: $rowpad; background: #ffffff; color: #000000; }
 
-/* file browser (full screen, two panes) */
+/* file browser (layout chosen in Preferences) */
 #pathbar { background: $highlight; color: #ffffff; text-style: bold; width: 100%; padding: 0 1; }
 #browser { height: 1fr; }
-#listing { width: 42; background: #ffffff; color: #000000; }
+#listing { background: #ffffff; color: #000000; }
+#browser.b-single #listing { width: 1fr; }
+#browser.b-two #listing { width: 44; }
+#browser.b-columns #listing { width: 34; }
+#parent { width: 30; background: #000000; color: #9aa4ad; padding: 0 1; }
+#parent-body { width: auto; }
 #preview { width: 1fr; background: #000000; color: #ffffff; padding: 0 1; }
 #preview-body { width: auto; }
 
@@ -458,9 +464,24 @@ def _selftest() -> None:
             await pilot.pause()
             app.pop_screen()
             await pilot.pause()
+            # each file-browser layout composes and navigates
+            for layout in settings.LAYOUTS:
+                app.user_settings["layout"] = layout
+                app.push_screen(FileBrowserScreen("~"))
+                await asyncio.sleep(0.6)
+                assert app.screen.query("#listing"), f"{layout}: no listing"
+                await pilot.press("down")
+                await pilot.pause()
+                await pilot.press("right")   # into folder (or open file)
+                await asyncio.sleep(0.4)
+                await pilot.press("backspace")
+                await asyncio.sleep(0.4)
+                app.pop_screen()
+                await pilot.pause()
+            # the hidden game (from the default layout)
+            app.user_settings["layout"] = "two-pane"
             app.push_screen(FileBrowserScreen("~"))
-            await asyncio.sleep(0.8)
-            # type the secret to launch the hidden game
+            await asyncio.sleep(0.6)
             for ch in "xyzzy":
                 await pilot.press(ch)
             await pilot.pause()

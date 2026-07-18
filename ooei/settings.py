@@ -40,6 +40,9 @@ LANGUAGES = ["english", "español", "français", "deutsch", "日本語"]
 CLOCKS = ["on", "off"]
 HIDDEN = ["hide", "show"]
 
+# File browser layouts.
+LAYOUTS = ["two-pane", "single", "columns"]
+
 DEFAULTS = {
     "highlight": "blue",
     "size": "normal",
@@ -47,6 +50,7 @@ DEFAULTS = {
     "language": "english",
     "clock": "on",
     "hidden": "hide",
+    "layout": "two-pane",
 }
 
 _VALID = {
@@ -56,6 +60,7 @@ _VALID = {
     "language": set(LANGUAGES),
     "clock": set(CLOCKS),
     "hidden": set(HIDDEN),
+    "layout": set(LAYOUTS),
 }
 
 

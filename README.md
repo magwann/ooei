@@ -18,7 +18,11 @@ organized menus.
 - **Terminal** — run one-off shell commands and see the output
 - **Power** — battery %, and reboot / shut down (with confirmation)
 - **Preferences** — highlight color, display size, frame style, language, clock,
-  and hidden-file visibility (all saved between runs)
+  hidden-file visibility, and file-browser layout (all saved between runs)
+
+The **File Browser** has three layouts (Preferences → File layout): two-pane
+(list + preview), single (one focused column), and columns (parent | current |
+preview, Finder/ranger style).
 
 Image previews in the file browser use [`chafa`](https://hpjansson.org/chafa/) if
 it's installed (`sudo apt install chafa`); without it, images show their metadata.
