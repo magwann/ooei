@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest a feature or improvement for ooei
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for suggesting an idea for **ooei**! Fill this out and we'll take a look.
+  - type: textarea
+    id: feature
+    attributes:
+      label: What feature would you like?
+      description: Describe the feature or improvement you'd like to see.
+      placeholder: e.g. A live-refreshing dashboard that updates every few seconds.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful?
+      description: What problem does it solve, or how would you use it?
+      placeholder: e.g. So I can watch CPU/RAM change without leaving the dashboard.
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Mockups, examples, or any other context (optional).
+    validations:
+      required: false
